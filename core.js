@@ -1,0 +1,4118 @@
+import {
+  transposeKey,
+  shouldUseFlats,
+  getChordsForKey,
+  renderSongHtml,
+  convertChordsOverLyrics,
+  extractPlainLyrics,
+  isTabLine,
+  isPlayableChord
+} from './parser.js';
+
+import {
+  loadChordDatabase,
+  isFullDatabaseLoaded,
+  getChordPositions,
+  renderChordSvg,
+  renderUnknownChordSvg
+} from './chords.js';
+
+import {
+  TUNING_PRESETS,
+  initTuner,
+  stopTuner,
+  isTunerRunning,
+  setTunerPreset,
+  matchTuningPresetKey
+} from './tuner.js';
+
+import {
+  initMetronome,
+  getMetronomeBpm,
+  setMetronomeBpm,
+  startMetronome,
+  stopMetronome,
+  toggleMetronome,
+  isMetronomeRunning
+} from './metronome.js';
+
+import {
+  startAudioScroll,
+  stopAudioScroll,
+  refreshAudioScrollTargets,
+  notifyAudioManualScroll,
+  isAudioScrollRunning,
+  getAudioScrollMode
+} from './audio-scroll.js';
+
+export const APP_VERSION = 'v0.0.1';
+
+// ============================================================
+// 1. FIREBASE & GOOGLE IDENTITY CONFIG
+// ============================================================
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyA6roWDHdfjdaeoEE2MZQvZ_TQLHnl-v_8",
+  authDomain: "delights-chords.firebaseapp.com",
+  projectId: "delights-chords",
+  storageBucket: "delights-chords.firebasestorage.app",
+  messagingSenderId: "842865109891",
+  appId: "1:842865109891:web:6f43421eaed79fe316a4b6"
+};
+
+// Web Client ID from Firebase Auth -> Sign-in method -> Google -> Web SDK configuration
+const GOOGLE_CLIENT_ID = '842865109891-rndlbk6icdjj1bi3gdcqpor394ou811s.apps.googleusercontent.com';
+
+const STORAGE_LIBRARY_KEY = 'delights_chords_library_v1';
+const STORAGE_SONGS_KEY = 'delights_chords_songs_v1';
+const STORAGE_SONG_PREFS_KEY = 'delights_chords_song_prefs_v1';
+const STORAGE_PREFS_KEY = 'delights_chords_prefs_v2';
+const STORAGE_OWNER_KEY = 'delights_chords_owner_v1';
+const STORAGE_OWNER_META_KEY = 'delights_chords_owner_meta_v1';
+const STORAGE_DIRTY_KEY = 'delights_chords_dirty_v1';
+const STORAGE_DELETED_KEY = 'delights_chords_deleted_v1';
+const STORAGE_DIRTY_PREFS_KEY = 'delights_chords_dirty_prefs_v1';
+
+const EDITOR_KEY_NORMALIZE = {
+  'D#': 'Eb', 'G#': 'Ab', 'A#': 'Bb',
+  'Dbm': 'C#m', 'D#m': 'Ebm', 'Gbm': 'F#m', 'A#m': 'Bbm',
+  'Cb': 'B', 'Fb': 'E', 'B#': 'C', 'E#': 'F'
+};
+
+const TAB_STRINGS = ['e', 'B', 'G', 'D', 'A', 'E'];
+
+// WeakMap cache so search never re-runs extractPlainLyrics regex on every keystroke
+const songSearchCache = new WeakMap();
+
+// ============================================================
+// 2. APPLICATION STATE
+// ============================================================
+const state = {
+  librarySongs: [],
+  personalSongs: [],
+  songPrefs: {}, // { [songId]: { transposeOffset?, capo?, scrollSpeed?, favorite?, updatedAt } }
+
+  activeSource: 'library', // 'library' | 'personal'
+  view: 'library', // 'library' | 'song' | 'editor' | 'tuner' | 'metronome'
+  currentSongId: null,
+  currentSongSource: null, // 'library' | 'personal'
+  directLibrarySong: null, // Fallback for ?lib=... before library snapshot arrives
+  sharedSong: null,
+  loadingSharedLink: false,
+
+  // Editor state
+  editingSongId: null,
+  editingOriginSource: null, // 'library' | 'personal' | null
+  editorMode: 'text', // 'text' | 'tap' | 'preview'
+  tapGranularity: 'word', // 'word' | 'syllable'
+  tapActiveChord: 'G',
+  editorSnapshot: '',
+
+  // History & Modal navigation state
+  historyDepth: 0,
+  modalStack: [],
+  modalHistoryOpen: false,
+  ignoreNextPop: false,
+  forceLibraryOnPop: false,
+  openSongAfterPop: null,
+
+  // Visual Tab Builder state
+  tabCols: 16,
+  tabGrid: [],
+  tabSelRow: 0,
+  tabSelCol: 0,
+  tabStackMode: false,
+
+  // Library filters
+  search: '',
+  onlyFav: false,
+  selectedTag: '',
+  sortBy: 'updated',
+
+  // Performance view state
+  viewTranspose: 0,
+  viewCapo: 0,
+  viewScrollSpeed: 35,
+  showChordsBar: false,
+
+  // Chord modal state
+  modalChordName: '',
+  modalPositions: [],
+  modalVoicingIndex: 0,
+
+  // Auto-scroll & Hybrid Audio-Scroll state
+  scrollMode: 'auto', // 'auto' | 'sound' | 'chord'
+  scrolling: false,
+  audioSoundActive: false,
+  countdownTimer: null,
+  scrollRaf: null,
+  scrollLastTs: 0,
+  scrollCarry: 0,
+  scrollYieldUntil: 0,
+
+  // Shared Wake Lock management
+  wakeLock: null,
+  wakeLockHolders: new Set(),
+
+  // Offline pending sync queues
+  dirtyIds: new Set(),
+  deletedIds: new Set(),
+  dirtyPrefIds: new Set(),
+
+  // User UI preferences (Chords strip defaults to OFF)
+  prefs: {
+    fontSize: 17,
+    showChordsBar: false,
+    countdown: true,
+    capoTranspose: false
+  },
+
+  // Firebase & GIS runtime handles
+  fbInitializing: false,
+  fbReady: false,
+  fbError: '',
+  fb: null,
+  auth: null,
+  db: null,
+  user: null,
+  offlineUser: null,
+  wasSignedIn: false,
+  isAdmin: false,
+  unsubAdmin: null,
+  unsubLibrary: null,
+  unsubPersonal: null,
+  unsubPrefs: null,
+  gisInitialized: false,
+  gisRetryTimer: null,
+  swRegistration: null
+};
+
+let confirmResolver = null;
+let confirmSkipHistoryOnOk = false;
+let miniMetroPulseTimer = null;
+let lastBodyTapTime = 0;
+let lastBodyTapX = 0;
+let lastBodyTapY = 0;
+let quickChipsTimer = null;
+
+// ============================================================
+// 3. DOM HELPERS, ROLE CHECKS & CUSTOM CONFIRM
+// ============================================================
+const $ = id => document.getElementById(id);
+
+let toastTimer = null;
+function showToast(msg) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+function setAuthStatus(msg = '') {
+  const box = $('authStatusBox');
+  if (!msg) {
+    box.textContent = '';
+    box.classList.add('hidden');
+    return;
+  }
+  box.textContent = msg;
+  box.classList.remove('hidden');
+}
+
+function clearAuthInputs() {
+  if ($('authEmail')) $('authEmail').value = '';
+  if ($('authPassword')) $('authPassword').value = '';
+}
+
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function isEditableTarget(target) {
+  const el = target instanceof Element ? target : target?.parentElement;
+  if (!el) return false;
+  return Boolean(
+    el.closest('textarea, [contenteditable="true"], input:not([type="checkbox"]):not([type="range"]):not([type="button"]):not([type="submit"])')
+  );
+}
+
+function generateId() {
+  if (crypto?.randomUUID) return crypto.randomUUID().slice(0, 12);
+  return 's_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+}
+
+function getActiveUser() {
+  return state.user || state.offlineUser;
+}
+
+function isSignedIn() {
+  return Boolean(getActiveUser());
+}
+
+function isAdmin() {
+  return Boolean(state.user && state.isAdmin);
+}
+
+function canEditSong(song) {
+  if (!song || !isSignedIn() || state.sharedSong) return false;
+  if (song.source === 'library') return isAdmin();
+  return true;
+}
+
+function promptSignIn(message = 'Sign in to use this feature') {
+  showToast(message);
+  if (!isSettingsOpen()) {
+    openModal('modalSettings');
+  } else {
+    $('authEmail')?.focus();
+  }
+}
+
+function isFirebaseConfigured() {
+  return Boolean(
+    FIREBASE_CONFIG.apiKey &&
+    !FIREBASE_CONFIG.apiKey.startsWith('YOUR_') &&
+    FIREBASE_CONFIG.projectId &&
+    !FIREBASE_CONFIG.projectId.startsWith('YOUR_')
+  );
+}
+
+function isGoogleClientConfigured() {
+  return Boolean(
+    GOOGLE_CLIENT_ID &&
+    !GOOGLE_CLIENT_ID.startsWith('YOUR_') &&
+    GOOGLE_CLIENT_ID.includes('.apps.googleusercontent.com')
+  );
+}
+
+function isSettingsOpen() {
+  return !$('modalSettings').classList.contains('hidden');
+}
+
+function anyModalOpen() {
+  return state.modalStack.length > 0;
+}
+
+function pushModalHistory() {
+  if (state.modalHistoryOpen) return;
+  try {
+    history.pushState({ ...(history.state || { view: state.view }), _modal: true }, '');
+    state.modalHistoryOpen = true;
+  } catch {}
+}
+
+function openModal(id) {
+  if (!state.modalStack.includes(id)) {
+    state.modalStack.push(id);
+  }
+  pushModalHistory();
+  $(id).classList.remove('hidden');
+  if (id === 'modalSettings') {
+    updateAuthUI();
+  }
+}
+
+function closeModal(id, options = {}) {
+  const { fromPop = false } = options;
+  const idx = state.modalStack.lastIndexOf(id);
+  if (idx >= 0) state.modalStack.splice(idx, 1);
+
+  $(id).classList.add('hidden');
+  if (id === 'modalSettings') {
+    clearGisRetry();
+  }
+
+  if (fromPop) {
+    state.modalHistoryOpen = false;
+    if (state.modalStack.length > 0) {
+      pushModalHistory();
+    }
+  } else if (state.modalHistoryOpen && state.modalStack.length === 0) {
+    state.modalHistoryOpen = false;
+    state.ignoreNextPop = true;
+    history.back();
+  }
+}
+
+function resolveConfirm(result, options = {}) {
+  const { fromPop = false, skipHistory = false } = options;
+  const idx = state.modalStack.lastIndexOf('modalConfirm');
+  if (idx >= 0) state.modalStack.splice(idx, 1);
+  $('modalConfirm').classList.add('hidden');
+
+  const deferPopToCaller = Boolean(result) && confirmSkipHistoryOnOk && !fromPop && !skipHistory;
+  confirmSkipHistoryOnOk = false;
+
+  if (!skipHistory && !deferPopToCaller) {
+    if (fromPop) {
+      state.modalHistoryOpen = false;
+      if (state.modalStack.length > 0) {
+        pushModalHistory();
+      }
+    } else if (state.modalHistoryOpen && state.modalStack.length === 0) {
+      state.modalHistoryOpen = false;
+      state.ignoreNextPop = true;
+      history.back();
+    }
+  } else if (deferPopToCaller) {
+    state.modalHistoryOpen = false;
+  }
+
+  if (confirmResolver) {
+    const fn = confirmResolver;
+    confirmResolver = null;
+    fn(Boolean(result));
+  }
+}
+
+function showConfirm({ title = 'Confirm', message = '', okText = 'Confirm', danger = true, skipHistoryOnOk = false } = {}) {
+  if (confirmResolver) resolveConfirm(false, { skipHistory: true });
+  $('confirmModalTitle').textContent = title;
+  $('confirmModalMessage').textContent = message;
+  const okBtn = $('btnConfirmOk');
+  okBtn.textContent = okText;
+  okBtn.className = `btn btn-sm ${danger ? 'btn-danger' : 'btn-primary'}`;
+
+  confirmSkipHistoryOnOk = Boolean(skipHistoryOnOk);
+  if (!state.modalStack.includes('modalConfirm')) {
+    state.modalStack.push('modalConfirm');
+  }
+  pushModalHistory();
+  $('modalConfirm').classList.remove('hidden');
+
+  return new Promise(resolve => {
+    confirmResolver = resolve;
+  });
+}
+
+function closeTopModal(options = {}) {
+  if (!state.modalStack.length) return false;
+  const topId = state.modalStack[state.modalStack.length - 1];
+  if (topId === 'modalConfirm') {
+    resolveConfirm(false, options);
+  } else {
+    closeModal(topId, options);
+  }
+  return true;
+}
+
+function closeAllModals(options = {}) {
+  const { fromPop = false } = options;
+  resolveConfirm(false, { skipHistory: true });
+  for (const id of ['modalChord', 'modalPaste', 'modalShare', 'modalSettings', 'modalTabBuilder']) {
+    $(id).classList.add('hidden');
+  }
+  state.modalStack = [];
+  clearGisRetry();
+
+  if (state.modalHistoryOpen) {
+    state.modalHistoryOpen = false;
+    if (!fromPop) {
+      state.ignoreNextPop = true;
+      history.back();
+    }
+  }
+}
+
+function normalizeEditorKey(key) {
+  const clean = String(key || 'G').trim();
+  const normalized = EDITOR_KEY_NORMALIZE[clean] || clean;
+  const select = $('edKey');
+  if (select && !Array.from(select.options).some(o => o.value === normalized)) {
+    return 'G';
+  }
+  return normalized;
+}
+
+function setEditorTuningValue(rawTuning) {
+  const select = $('edTuning');
+  if (!select) return;
+
+  // Remove any temporary custom option added for a previous song
+  select.querySelectorAll('option[data-custom-tuning="1"]').forEach(o => o.remove());
+
+  const clean = String(rawTuning || 'Standard').trim() || 'Standard';
+  const matchedKey = matchTuningPresetKey(clean);
+  const canonicalValue = matchedKey && TUNING_PRESETS[matchedKey]
+    ? TUNING_PRESETS[matchedKey].label
+    : clean;
+
+  const hasOption = Array.from(select.options).some(o => o.value === canonicalValue);
+  if (hasOption) {
+    select.value = canonicalValue;
+  } else {
+    // Preserve existing legacy custom tuning without data loss
+    const opt = document.createElement('option');
+    opt.value = clean;
+    opt.textContent = `${clean} (Custom)`;
+    opt.dataset.customTuning = '1';
+    select.appendChild(opt);
+    select.value = clean;
+  }
+}
+
+function splitGraphemes(str) {
+  if (typeof Intl !== 'undefined' && Intl.Segmenter) {
+    const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+    return Array.from(segmenter.segment(str), s => s.segment);
+  }
+  return Array.from(str);
+}
+
+function clearUrlQueryIfPresent() {
+  if (window.location.search) {
+    history.replaceState({ view: state.view }, '', window.location.pathname);
+  }
+}
+
+// ============================================================
+// 4. LOCAL STORAGE, PREFERENCES & SONG NORMALIZATION
+// ============================================================
+function normalizeSong(raw = {}, fallbackSource = 'personal') {
+  return {
+    id: String(raw.id || generateId()),
+    source: raw.source === 'library' ? 'library' : fallbackSource,
+    title: String(raw.title || 'Untitled Song').trim(),
+    artist: String(raw.artist || '').trim(),
+    tags: Array.isArray(raw.tags)
+      ? raw.tags.map(t => String(t).trim()).filter(Boolean)
+      : [],
+    favorite: Boolean(raw.favorite),
+    key: String(raw.key || 'G').trim(),
+    capo: Math.max(0, Math.min(11, Number(raw.capo) || 0)),
+    transposeOffset: Math.max(-11, Math.min(11, Number(raw.transposeOffset) || 0)),
+    bpm: raw.bpm ? Number(raw.bpm) : null,
+    strumming: String(raw.strumming || '').trim(),
+    tuning: String(raw.tuning || 'Standard').trim() || 'Standard',
+    notes: String(raw.notes || '').trim(),
+    scrollSpeed: Math.max(1, Math.min(100, Number(raw.scrollSpeed) || 35)),
+    content: String(raw.content || ''),
+    isPublic: Boolean(raw.isPublic),
+    updatedAt: Number(raw.updatedAt) || Date.now()
+  };
+}
+
+function getSongSearchHaystack(song) {
+  let hay = songSearchCache.get(song);
+  if (hay === undefined) {
+    hay = [
+      song.title,
+      song.artist,
+      song.tags.join(' '),
+      extractPlainLyrics(song.content)
+    ].join(' ').toLowerCase();
+    songSearchCache.set(song, hay);
+  }
+  return hay;
+}
+
+function getEffectiveSongPrefs(song, prefsMap = state.songPrefs) {
+  const signedIn = isSignedIn();
+  const userPref = signedIn ? prefsMap[song.id] : null;
+  return {
+    transposeOffset: userPref && userPref.transposeOffset !== undefined
+      ? Number(userPref.transposeOffset) || 0
+      : (song.transposeOffset || 0),
+    capo: userPref && userPref.capo !== undefined
+      ? Number(userPref.capo) || 0
+      : (song.capo || 0),
+    scrollSpeed: userPref && userPref.scrollSpeed !== undefined
+      ? Math.max(1, Math.min(100, Number(userPref.scrollSpeed) || 35))
+      : (song.scrollSpeed || 35),
+    favorite: Boolean(
+      signedIn
+        ? (userPref && userPref.favorite !== undefined ? userPref.favorite : (song.source === 'personal' ? song.favorite : false))
+        : false
+    )
+  };
+}
+
+function hasSavedPersonalOverride(songId) {
+  if (!isSignedIn()) return false;
+  const p = state.songPrefs[songId];
+  if (!p) return false;
+  return p.transposeOffset !== undefined || p.capo !== undefined || p.scrollSpeed !== undefined;
+}
+
+function loadLocalData() {
+  try {
+    const rawLib = localStorage.getItem(STORAGE_LIBRARY_KEY);
+    if (rawLib) {
+      const parsed = JSON.parse(rawLib);
+      if (Array.isArray(parsed)) state.librarySongs = parsed.map(s => normalizeSong(s, 'library'));
+    }
+  } catch (e) {
+    console.warn('Could not read cached library songs:', e);
+  }
+
+  try {
+    const rawPrefs = localStorage.getItem(STORAGE_PREFS_KEY);
+    if (rawPrefs) {
+      state.prefs = { ...state.prefs, ...JSON.parse(rawPrefs) };
+    } else {
+      const legacy = localStorage.getItem('delights_chords_prefs_v1');
+      if (legacy) {
+        const parsedLegacy = JSON.parse(legacy);
+        if (parsedLegacy.fontSize) state.prefs.fontSize = parsedLegacy.fontSize;
+        if (typeof parsedLegacy.countdown === 'boolean') state.prefs.countdown = parsedLegacy.countdown;
+        if (typeof parsedLegacy.capoTranspose === 'boolean') state.prefs.capoTranspose = parsedLegacy.capoTranspose;
+      }
+      savePrefs();
+    }
+  } catch (e) {
+    console.warn('Could not read local prefs:', e);
+  }
+
+  try {
+    const rawDirty = JSON.parse(localStorage.getItem(STORAGE_DIRTY_KEY) || '[]');
+    if (Array.isArray(rawDirty)) state.dirtyIds = new Set(rawDirty);
+    const rawDeleted = JSON.parse(localStorage.getItem(STORAGE_DELETED_KEY) || '[]');
+    if (Array.isArray(rawDeleted)) state.deletedIds = new Set(rawDeleted);
+    const rawDirtyPrefs = JSON.parse(localStorage.getItem(STORAGE_DIRTY_PREFS_KEY) || '[]');
+    if (Array.isArray(rawDirtyPrefs)) state.dirtyPrefIds = new Set(rawDirtyPrefs);
+  } catch (e) {
+    console.warn('Could not read pending sync queues:', e);
+  }
+
+  applyFontSize();
+  $('prefShowChordsBar').checked = Boolean(state.prefs.showChordsBar);
+  $('prefCountdown').checked = Boolean(state.prefs.countdown);
+  $('prefCapoTranspose').checked = Boolean(state.prefs.capoTranspose);
+}
+
+function loadCachedUserSongs() {
+  try {
+    const rawSongs = localStorage.getItem(STORAGE_SONGS_KEY);
+    if (rawSongs) {
+      const parsed = JSON.parse(rawSongs);
+      if (Array.isArray(parsed)) state.personalSongs = parsed.map(s => normalizeSong(s, 'personal'));
+    }
+  } catch (e) {
+    console.warn('Could not read local personal songs:', e);
+  }
+
+  try {
+    const rawSongPrefs = localStorage.getItem(STORAGE_SONG_PREFS_KEY);
+    if (rawSongPrefs) {
+      const parsed = JSON.parse(rawSongPrefs);
+      if (parsed && typeof parsed === 'object') state.songPrefs = parsed;
+    }
+  } catch (e) {
+    console.warn('Could not read local song prefs:', e);
+  }
+}
+
+function clearLocalUserCache() {
+  state.personalSongs = [];
+  state.songPrefs = {};
+  state.dirtyIds.clear();
+  state.deletedIds.clear();
+  state.dirtyPrefIds.clear();
+  try {
+    localStorage.removeItem(STORAGE_SONGS_KEY);
+    localStorage.removeItem(STORAGE_SONG_PREFS_KEY);
+    localStorage.removeItem(STORAGE_OWNER_KEY);
+    localStorage.removeItem(STORAGE_OWNER_META_KEY);
+    localStorage.removeItem(STORAGE_DIRTY_KEY);
+    localStorage.removeItem(STORAGE_DELETED_KEY);
+    localStorage.removeItem(STORAGE_DIRTY_PREFS_KEY);
+  } catch {}
+}
+
+function saveLocalLibrary() {
+  try {
+    localStorage.setItem(STORAGE_LIBRARY_KEY, JSON.stringify(state.librarySongs));
+  } catch (e) {
+    console.warn('Failed to cache library locally:', e);
+  }
+}
+
+function saveLocalPersonalSongs() {
+  try {
+    localStorage.setItem(STORAGE_SONGS_KEY, JSON.stringify(state.personalSongs));
+  } catch (e) {
+    console.warn('Failed to save personal songs locally:', e);
+  }
+}
+
+function saveLocalSongPrefs() {
+  try {
+    localStorage.setItem(STORAGE_SONG_PREFS_KEY, JSON.stringify(state.songPrefs));
+  } catch (e) {
+    console.warn('Failed to save song prefs locally:', e);
+  }
+}
+
+function savePendingQueues() {
+  try {
+    localStorage.setItem(STORAGE_DIRTY_KEY, JSON.stringify(Array.from(state.dirtyIds)));
+    localStorage.setItem(STORAGE_DELETED_KEY, JSON.stringify(Array.from(state.deletedIds)));
+    localStorage.setItem(STORAGE_DIRTY_PREFS_KEY, JSON.stringify(Array.from(state.dirtyPrefIds)));
+  } catch (e) {
+    console.warn('Failed to save pending sync queues:', e);
+  }
+}
+
+function savePrefs() {
+  try {
+    localStorage.setItem(STORAGE_PREFS_KEY, JSON.stringify(state.prefs));
+  } catch (e) {
+    console.warn('Failed to save prefs:', e);
+  }
+}
+
+function getStoredOwnerUid() {
+  try {
+    return localStorage.getItem(STORAGE_OWNER_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+function setStoredOwnerUid(uid) {
+  try {
+    if (uid) localStorage.setItem(STORAGE_OWNER_KEY, uid);
+    else localStorage.removeItem(STORAGE_OWNER_KEY);
+  } catch {}
+}
+
+function getStoredOwnerMeta() {
+  try {
+    const raw = localStorage.getItem(STORAGE_OWNER_META_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.uid) return parsed;
+    }
+    const uid = getStoredOwnerUid();
+    if (uid) return { uid, email: 'Offline Account', displayName: '' };
+  } catch {}
+  return null;
+}
+
+function setStoredOwnerMeta(user) {
+  try {
+    if (user && user.uid) {
+      localStorage.setItem(STORAGE_OWNER_META_KEY, JSON.stringify({
+        uid: user.uid,
+        email: user.email || '',
+        displayName: user.displayName || ''
+      }));
+    } else {
+      localStorage.removeItem(STORAGE_OWNER_META_KEY);
+    }
+  } catch {}
+}
+
+function applyFontSize() {
+  const clamped = Math.max(12, Math.min(28, Number(state.prefs.fontSize) || 17));
+  state.prefs.fontSize = clamped;
+  document.documentElement.style.setProperty('--sheet-font-size', `${clamped}px`);
+  if ($('fontSizeSlider')) $('fontSizeSlider').value = String(clamped);
+  if ($('fontSizeVal')) $('fontSizeVal').textContent = `${clamped}px`;
+}
+
+// ============================================================
+// 5. FIREBASE INIT, DIRECT GIS AUTH & FIRESTORE SYNC
+// ============================================================
+async function initFirebase() {
+  if (state.fbReady || state.fbInitializing) return;
+
+  if (!isFirebaseConfigured()) {
+    $('firebaseUnconfiguredNotice').classList.remove('hidden');
+    $('authSignedOut').classList.add('hidden');
+    $('authSignedIn').classList.add('hidden');
+    updateSyncPill();
+    return;
+  }
+
+  state.fbInitializing = true;
+  $('firebaseUnconfiguredNotice').classList.add('hidden');
+  updateAuthUI();
+
+  try {
+    const [appMod, authMod, fsMod] = await Promise.all([
+      import('https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js'),
+      import('https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js'),
+      import('https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js')
+    ]);
+
+    const app = appMod.initializeApp(FIREBASE_CONFIG);
+    const auth = authMod.getAuth(app);
+
+    let db;
+    try {
+      db = fsMod.initializeFirestore(app, {
+        localCache: fsMod.persistentLocalCache({
+          tabManager: fsMod.persistentMultipleTabManager()
+        })
+      });
+    } catch {
+      db = fsMod.getFirestore(app);
+    }
+
+    state.fb = { authMod, fsMod };
+    state.auth = auth;
+    state.db = db;
+    state.fbReady = true;
+    state.fbError = '';
+    setAuthStatus('');
+
+    startLibrarySync();
+
+    authMod.onAuthStateChanged(auth, async user => {
+      const signedOutFromSession = !user && state.wasSignedIn;
+      state.user = user || null;
+      state.offlineUser = null;
+      state.isAdmin = false;
+      updateAuthUI();
+      updateSyncPill();
+
+      if (user) {
+        state.wasSignedIn = true;
+        setStoredOwnerMeta(user);
+        setAuthStatus('');
+        clearAuthInputs();
+        loadCachedUserSongs();
+        startAdminCheck(user.uid);
+        await startPersonalSync(user.uid);
+        startUserPrefsSync(user.uid);
+
+        if (state.view === 'library') {
+          renderLibrary();
+        } else if (state.view === 'song') {
+          updateHeaderActions();
+          const active = getActiveSong();
+          if (active) renderSongView(active, false);
+        }
+      } else {
+        stopAdminCheck();
+        stopPersonalSync();
+        if (signedOutFromSession) {
+          clearLocalUserCache();
+          state.wasSignedIn = false;
+        } else {
+          state.personalSongs = [];
+          state.songPrefs = {};
+          setStoredOwnerMeta(null);
+        }
+        state.onlyFav = false;
+        $('btnFilterFav').classList.remove('active');
+        $('btnFilterFav').setAttribute('aria-pressed', 'false');
+
+        if (state.loadingSharedLink) {
+          updateAuthUI();
+          return;
+        }
+
+        if (state.view === 'editor') {
+          state.editorSnapshot = '';
+          setView('library');
+        } else if (state.view === 'song') {
+          const active = getActiveSong();
+          if (active && (active.source === 'library' || state.sharedSong)) {
+            updateHeaderActions();
+            renderSongView(active, false);
+          } else {
+            state.currentSongId = null;
+            state.currentSongSource = null;
+            setView('library');
+          }
+        } else if (state.view === 'library') {
+          renderLibrary();
+        } else {
+          updateBottomNavUI();
+        }
+      }
+    });
+  } catch (err) {
+    console.warn('Firebase init failed:', err);
+    state.fbError = err?.message || 'Could not connect to Firebase.';
+
+    // Offline fallback: restore last signed-in user's cached personal songs & prefs
+    const cachedOwner = getStoredOwnerMeta();
+    if (cachedOwner) {
+      state.offlineUser = cachedOwner;
+      loadCachedUserSongs();
+      setAuthStatus('Offline mode: showing cached My Songs. Changes will sync when you reconnect.');
+      if (state.view === 'library') renderLibrary();
+    } else {
+      setAuthStatus(`Cloud Sync unavailable: ${state.fbError}`);
+    }
+
+    updateAuthUI();
+    updateSyncPill();
+  } finally {
+    state.fbInitializing = false;
+  }
+}
+
+function stopAdminCheck() {
+  if (state.unsubAdmin) {
+    state.unsubAdmin();
+    state.unsubAdmin = null;
+  }
+}
+
+function startAdminCheck(uid) {
+  stopAdminCheck();
+  const { doc, onSnapshot } = state.fb.fsMod;
+  const ref = doc(state.db, 'admins', uid);
+
+  state.unsubAdmin = onSnapshot(ref, snap => {
+    const nextAdmin = snap.exists();
+    if (state.isAdmin !== nextAdmin) {
+      state.isAdmin = nextAdmin;
+      updateAuthUI();
+      updateSyncPill();
+
+      if (state.view === 'library') {
+        renderLibrary();
+      } else if (state.view === 'song') {
+        updateHeaderActions();
+        const active = getActiveSong();
+        if (active) renderSongView(active, false);
+      } else if (state.view === 'editor' && !nextAdmin && state.editingOriginSource === 'library') {
+        state.editorSnapshot = '';
+        showToast('Admin access required to edit Library songs');
+        setView('library');
+      }
+    }
+  }, err => {
+    console.warn('Admin status check skipped:', err?.code || err?.message);
+    state.isAdmin = false;
+    updateAuthUI();
+    updateSyncPill();
+  });
+}
+
+function clearGisRetry() {
+  if (state.gisRetryTimer) {
+    clearInterval(state.gisRetryTimer);
+    state.gisRetryTimer = null;
+  }
+}
+
+function reloadGisScript() {
+  if (document.querySelector('script[data-gis-reload="1"]')) return;
+  const s = document.createElement('script');
+  s.src = 'https://accounts.google.com/gsi/client';
+  s.async = true;
+  s.defer = true;
+  s.dataset.gisReload = '1';
+  document.head.appendChild(s);
+}
+
+function renderGoogleButton() {
+  clearGisRetry();
+  const container = $('gisBtnContainer');
+  if (!container || isSignedIn() || !isFirebaseConfigured() || !isSettingsOpen()) return;
+
+  if (window.location.protocol === 'file:') {
+    container.innerHTML = '';
+    setAuthStatus('Google Sign-In requires https:// (GitHub Pages) or http://localhost — it cannot run from file://.');
+    return;
+  }
+
+  if (!isGoogleClientConfigured()) {
+    container.innerHTML = '';
+    setAuthStatus('Set GOOGLE_CLIENT_ID in core.js (your Firebase Web Client ID) to show the Google Sign-In button.');
+    return;
+  }
+
+  const mount = () => {
+    if (!window.google?.accounts?.id) return false;
+    if (!isSettingsOpen() || isSignedIn()) return true;
+
+    try {
+      if (!state.gisInitialized) {
+        window.google.accounts.id.initialize({
+          client_id: GOOGLE_CLIENT_ID,
+          callback: handleGisCredential,
+          auto_select: false
+        });
+        state.gisInitialized = true;
+      }
+
+      container.innerHTML = '';
+      const width = Math.min(280, Math.max(200, Math.floor(container.clientWidth) || 260));
+      window.google.accounts.id.renderButton(container, {
+        theme: 'filled_black',
+        size: 'large',
+        width,
+        text: 'continue_with'
+      });
+
+      if (!state.fbError) setAuthStatus('');
+      return true;
+    } catch (err) {
+      console.error('GIS renderButton failed:', err);
+      setAuthStatus(`Google Sign-In button error: ${err.message}`);
+      return true;
+    }
+  };
+
+  if (mount()) return;
+
+  container.innerHTML = '<span class="modal-hint">Loading Google Sign-In…</span>';
+  let attempts = 0;
+  state.gisRetryTimer = setInterval(() => {
+    attempts++;
+    if (mount()) {
+      clearGisRetry();
+      return;
+    }
+    if (attempts >= 20) {
+      clearGisRetry();
+      container.innerHTML = '<button type="button" id="btnRetryGis" class="btn btn-ghost btn-sm">Retry Google Sign-In</button>';
+      $('btnRetryGis')?.addEventListener('click', () => {
+        reloadGisScript();
+        renderGoogleButton();
+      });
+      setAuthStatus('Google Sign-In script took too long to load. Check your connection or use Email & Password below.');
+    }
+  }, 400);
+}
+
+async function handleGisCredential(response) {
+  if (!response?.credential) {
+    setAuthStatus('Google Sign-In did not return a credential.');
+    return;
+  }
+  if (!state.fbReady) {
+    setAuthStatus('Firebase is still connecting. Please try again in a moment.');
+    return;
+  }
+
+  try {
+    setAuthStatus('');
+    const { GoogleAuthProvider, signInWithCredential } = state.fb.authMod;
+    const cred = GoogleAuthProvider.credential(response.credential);
+    await signInWithCredential(state.auth, cred);
+    showToast('Signed in with Google');
+    closeModal('modalSettings');
+  } catch (err) {
+    console.error('GIS sign-in error:', err);
+    const code = err?.code || err?.message || 'Unknown error';
+    setAuthStatus(`Google Sign-In failed (${code}). Check Firebase Authorized Domains and Google Cloud Authorized JavaScript Origins.`);
+    showToast('Google sign-in failed');
+  }
+}
+
+function updateAdminToolsUI() {
+  const admin = isAdmin();
+  $('adminToolsSection').classList.toggle('hidden', !admin);
+  if (admin) {
+    const n = state.librarySongs.length;
+    $('adminLibraryStat').textContent = `${n} song${n === 1 ? '' : 's'} currently published in Public Library`;
+  }
+}
+
+function updateAuthUI() {
+  const configured = isFirebaseConfigured();
+  const activeUser = getActiveUser();
+  const signedIn = Boolean(activeUser);
+  const admin = isAdmin();
+
+  $('firebaseUnconfiguredNotice').classList.toggle('hidden', configured);
+  $('authSignedOut').classList.toggle('hidden', !configured || signedIn);
+  $('authSignedIn').classList.toggle('hidden', !configured || !signedIn);
+  $('adminBadge').classList.toggle('hidden', !admin);
+  updateAdminToolsUI();
+  updateHeaderActions();
+
+  if (signedIn) {
+    clearGisRetry();
+    $('userEmailDisplay').textContent = activeUser.email || activeUser.displayName || 'Signed In';
+    if (state.offlineUser && !state.user) {
+      $('userRoleSub').textContent = 'Offline cache active — will sync when online';
+    } else {
+      $('userRoleSub').textContent = admin
+        ? 'Admin — can manage Library & My Songs'
+        : 'Signed in — personal songs & preferences synced';
+    }
+  } else if (configured && isSettingsOpen()) {
+    requestAnimationFrame(() => renderGoogleButton());
+  }
+}
+
+function updateSyncPill() {
+  const pill = $('syncStatusPill');
+  if (!isFirebaseConfigured()) {
+    pill.textContent = 'Local Mode';
+    pill.classList.remove('online');
+  } else if (state.offlineUser && !state.user) {
+    pill.textContent = 'Offline Cache';
+    pill.classList.remove('online');
+  } else if (!state.fbReady) {
+    pill.textContent = state.fbError ? 'Offline' : 'Connecting…';
+    pill.classList.remove('online');
+  } else if (!navigator.onLine) {
+    pill.textContent = 'Offline Cache';
+    pill.classList.remove('online');
+  } else if (!state.user) {
+    pill.textContent = 'Guest View';
+    pill.classList.remove('online');
+  } else {
+    pill.textContent = isAdmin() ? 'Admin Synced' : 'Cloud Synced';
+    pill.classList.add('online');
+  }
+}
+
+function startLibrarySync() {
+  if (state.unsubLibrary) {
+    state.unsubLibrary();
+    state.unsubLibrary = null;
+  }
+  const { collection, onSnapshot } = state.fb.fsMod;
+  const colRef = collection(state.db, 'library_songs');
+
+  state.unsubLibrary = onSnapshot(colRef, snap => {
+    const prevLibMap = new Map(state.librarySongs.map(s => [s.id, s]));
+    const list = [];
+    snap.forEach(d => list.push(normalizeSong({ id: d.id, ...d.data(), source: 'library' }, 'library')));
+    state.librarySongs = list;
+    saveLocalLibrary();
+    updateAdminToolsUI();
+    updateBottomNavUI();
+
+    if (state.directLibrarySong && list.some(s => s.id === state.directLibrarySong.id)) {
+      state.directLibrarySong = null;
+    }
+
+    if (state.view === 'library') {
+      renderLibrary();
+    } else if (state.view === 'song' && !state.sharedSong && state.currentSongSource === 'library' && state.currentSongId) {
+      const updated = getSongById(state.currentSongId, 'library');
+      if (updated) {
+        const prevSong = prevLibMap.get(updated.id);
+        let controlsChanged = false;
+        if (prevSong) {
+          const prevEff = getEffectiveSongPrefs(prevSong);
+          const nextEff = getEffectiveSongPrefs(updated);
+          if (state.viewScrollSpeed === prevEff.scrollSpeed && nextEff.scrollSpeed !== prevEff.scrollSpeed) {
+            state.viewScrollSpeed = nextEff.scrollSpeed;
+            controlsChanged = true;
+          }
+          if (state.viewCapo === prevEff.capo && nextEff.capo !== prevEff.capo) {
+            state.viewCapo = nextEff.capo;
+            controlsChanged = true;
+          }
+          if (state.viewTranspose === prevEff.transposeOffset && nextEff.transposeOffset !== prevEff.transposeOffset) {
+            state.viewTranspose = nextEff.transposeOffset;
+            controlsChanged = true;
+          }
+        }
+        renderSongView(updated, controlsChanged);
+      } else {
+        state.currentSongId = null;
+        state.currentSongSource = null;
+        state.directLibrarySong = null;
+        showToast('Library song was removed');
+        setView('library');
+      }
+    }
+  }, err => {
+    console.warn('Library listener error:', err);
+  });
+}
+
+function stopPersonalSync() {
+  if (state.unsubPersonal) {
+    state.unsubPersonal();
+    state.unsubPersonal = null;
+  }
+  if (state.unsubPrefs) {
+    state.unsubPrefs();
+    state.unsubPrefs = null;
+  }
+}
+
+async function flushPendingCloudSync() {
+  if (!state.fbReady || !state.user) return;
+  const uid = state.user.uid;
+  const { doc, setDoc, deleteDoc } = state.fb.fsMod;
+
+  for (const id of Array.from(state.deletedIds)) {
+    try {
+      await deleteDoc(doc(state.db, 'users', uid, 'songs', id));
+      state.deletedIds.delete(id);
+    } catch (e) {
+      console.warn('Pending cloud delete skipped:', e);
+    }
+  }
+
+  for (const id of Array.from(state.dirtyIds)) {
+    const song = getSongById(id, 'personal');
+    if (!song) {
+      state.dirtyIds.delete(id);
+      continue;
+    }
+    try {
+      await setDoc(doc(state.db, 'users', uid, 'songs', song.id), song);
+      state.dirtyIds.delete(id);
+    } catch (e) {
+      console.warn('Pending cloud save skipped:', e);
+    }
+  }
+
+  for (const songId of Array.from(state.dirtyPrefIds)) {
+    const prefDoc = state.songPrefs[songId];
+    try {
+      const ref = doc(state.db, 'users', uid, 'song_prefs', songId);
+      if (prefDoc && Object.keys(prefDoc).length > 0) {
+        await setDoc(ref, prefDoc);
+      } else {
+        await deleteDoc(ref);
+      }
+      state.dirtyPrefIds.delete(songId);
+    } catch (e) {
+      console.warn('Pending prefs sync skipped:', e);
+    }
+  }
+
+  savePendingQueues();
+}
+
+async function startPersonalSync(uid) {
+  if (state.unsubPersonal) {
+    state.unsubPersonal();
+    state.unsubPersonal = null;
+  }
+  const { collection, onSnapshot, doc, setDoc, deleteDoc } = state.fb.fsMod;
+  const colRef = collection(state.db, 'users', uid, 'songs');
+
+  const prevOwner = getStoredOwnerUid();
+  const isDifferentAccount = Boolean(prevOwner && prevOwner !== uid);
+  const isFirstCloudLogin = !prevOwner;
+
+  if (isDifferentAccount) {
+    state.personalSongs = [];
+    state.songPrefs = {};
+    state.dirtyIds.clear();
+    state.deletedIds.clear();
+    state.dirtyPrefIds.clear();
+    saveLocalPersonalSongs();
+    saveLocalSongPrefs();
+    savePendingQueues();
+  }
+
+  const localBeforeSync = isDifferentAccount ? [] : [...state.personalSongs];
+  setStoredOwnerUid(uid);
+
+  let firstSnap = true;
+  state.unsubPersonal = onSnapshot(colRef, async snap => {
+    const cloudMap = new Map();
+    snap.forEach(d => cloudMap.set(d.id, normalizeSong({ id: d.id, ...d.data(), source: 'personal' }, 'personal')));
+
+    if (firstSnap) {
+      firstSnap = false;
+
+      for (const delId of Array.from(state.deletedIds)) {
+        if (cloudMap.has(delId)) {
+          cloudMap.delete(delId);
+          try {
+            await deleteDoc(doc(state.db, 'users', uid, 'songs', delId));
+            state.deletedIds.delete(delId);
+          } catch (e) {
+            console.warn('Merge delete skipped:', e);
+          }
+        } else {
+          state.deletedIds.delete(delId);
+        }
+      }
+
+      for (const localSong of localBeforeSync) {
+        if (state.deletedIds.has(localSong.id)) continue;
+        const cloudSong = cloudMap.get(localSong.id);
+        const shouldPush =
+          (isFirstCloudLogin && !cloudSong) ||
+          (state.dirtyIds.has(localSong.id) && (!cloudSong || localSong.updatedAt >= cloudSong.updatedAt));
+
+        if (shouldPush) {
+          cloudMap.set(localSong.id, localSong);
+          try {
+            await setDoc(doc(state.db, 'users', uid, 'songs', localSong.id), localSong);
+            state.dirtyIds.delete(localSong.id);
+          } catch (e) {
+            console.warn('Merge upload skipped:', e);
+          }
+        } else if (state.dirtyIds.has(localSong.id)) {
+          state.dirtyIds.delete(localSong.id);
+        }
+      }
+
+      savePendingQueues();
+    } else {
+      for (const delId of state.deletedIds) {
+        cloudMap.delete(delId);
+      }
+      for (const dirtyId of state.dirtyIds) {
+        const localSong = state.personalSongs.find(s => s.id === dirtyId);
+        if (!localSong) continue;
+        const cloudSong = cloudMap.get(dirtyId);
+        if (!cloudSong || localSong.updatedAt >= cloudSong.updatedAt) {
+          cloudMap.set(dirtyId, localSong);
+        }
+      }
+    }
+
+    state.personalSongs = Array.from(cloudMap.values());
+    saveLocalPersonalSongs();
+    updateBottomNavUI();
+
+    if (state.view === 'library') {
+      renderLibrary();
+    } else if (state.view === 'song' && !state.sharedSong && state.currentSongSource === 'personal' && state.currentSongId) {
+      const updated = getSongById(state.currentSongId, 'personal');
+      if (updated) {
+        renderSongView(updated, false);
+      } else {
+        state.currentSongId = null;
+        state.currentSongSource = null;
+        showToast('Song was deleted on another device');
+        setView('library');
+      }
+    }
+  }, err => {
+    console.warn('Personal sync error:', err);
+    setAuthStatus(`Sync error: ${err?.code || err?.message}`);
+  });
+}
+
+function startUserPrefsSync(uid) {
+  if (state.unsubPrefs) {
+    state.unsubPrefs();
+    state.unsubPrefs = null;
+  }
+  const { collection, onSnapshot, doc, setDoc, deleteDoc } = state.fb.fsMod;
+  const colRef = collection(state.db, 'users', uid, 'song_prefs');
+
+  let firstSnap = true;
+  state.unsubPrefs = onSnapshot(colRef, async snap => {
+    const prevPrefs = state.songPrefs;
+    const nextPrefs = {};
+    snap.forEach(d => {
+      nextPrefs[d.id] = d.data() || {};
+    });
+
+    // Preserve & push locally queued offline preference edits
+    for (const songId of Array.from(state.dirtyPrefIds)) {
+      const localPref = prevPrefs[songId];
+      const cloudPref = nextPrefs[songId];
+      const localTs = Number(localPref?.updatedAt) || 0;
+      const cloudTs = Number(cloudPref?.updatedAt) || 0;
+
+      if (!cloudPref || localTs >= cloudTs) {
+        if (localPref && Object.keys(localPref).length > 0) {
+          nextPrefs[songId] = localPref;
+        } else {
+          delete nextPrefs[songId];
+        }
+
+        if (firstSnap) {
+          try {
+            const ref = doc(state.db, 'users', uid, 'song_prefs', songId);
+            if (localPref && Object.keys(localPref).length > 0) {
+              await setDoc(ref, localPref);
+            } else {
+              await deleteDoc(ref);
+            }
+            state.dirtyPrefIds.delete(songId);
+          } catch (e) {
+            console.warn('Queued pref merge skipped:', e);
+          }
+        }
+      } else if (firstSnap) {
+        state.dirtyPrefIds.delete(songId);
+      }
+    }
+
+    if (firstSnap) {
+      firstSnap = false;
+      savePendingQueues();
+    }
+
+    const active = state.view === 'song' && !state.sharedSong ? getActiveSong() : null;
+    const prevEff = active ? getEffectiveSongPrefs(active, prevPrefs) : null;
+
+    state.songPrefs = nextPrefs;
+    saveLocalSongPrefs();
+
+    if (state.view === 'library') {
+      renderLibrary();
+    } else if (active && prevEff) {
+      const nextEff = getEffectiveSongPrefs(active, nextPrefs);
+      let controlsChanged = false;
+
+      if (state.viewTranspose === prevEff.transposeOffset && nextEff.transposeOffset !== prevEff.transposeOffset) {
+        state.viewTranspose = nextEff.transposeOffset;
+        controlsChanged = true;
+      }
+      if (state.viewCapo === prevEff.capo && nextEff.capo !== prevEff.capo) {
+        state.viewCapo = nextEff.capo;
+        controlsChanged = true;
+      }
+      if (state.viewScrollSpeed === prevEff.scrollSpeed && nextEff.scrollSpeed !== prevEff.scrollSpeed) {
+        state.viewScrollSpeed = nextEff.scrollSpeed;
+        controlsChanged = true;
+      }
+
+      renderSongView(active, controlsChanged);
+    }
+  }, err => {
+    console.warn('Prefs sync error:', err);
+  });
+}
+
+async function persistSong(song, targetSource = 'personal') {
+  if (!isSignedIn()) {
+    promptSignIn('Sign in to save songs');
+    return null;
+  }
+
+  const dest = targetSource === 'library' && isAdmin() ? 'library' : 'personal';
+  const clean = normalizeSong({
+    ...song,
+    source: dest,
+    isPublic: dest === 'library' ? false : Boolean(song.isPublic),
+    updatedAt: Date.now()
+  }, dest);
+
+  if (dest === 'library') {
+    if (!state.fbReady || !state.user) {
+      throw new Error('Cloud connection required to update Library');
+    }
+    const { doc, setDoc } = state.fb.fsMod;
+    await setDoc(doc(state.db, 'library_songs', clean.id), clean);
+
+    const idx = state.librarySongs.findIndex(s => s.id === clean.id);
+    if (idx >= 0) state.librarySongs[idx] = clean;
+    else state.librarySongs.unshift(clean);
+    saveLocalLibrary();
+    updateAdminToolsUI();
+    updateBottomNavUI();
+    return clean;
+  }
+
+  const idx = state.personalSongs.findIndex(s => s.id === clean.id);
+  if (idx >= 0) state.personalSongs[idx] = clean;
+  else state.personalSongs.unshift(clean);
+
+  state.dirtyIds.add(clean.id);
+  state.deletedIds.delete(clean.id);
+  saveLocalPersonalSongs();
+  savePendingQueues();
+  updateBottomNavUI();
+
+  if (state.fbReady && state.user) {
+    try {
+      const { doc, setDoc } = state.fb.fsMod;
+      await setDoc(doc(state.db, 'users', state.user.uid, 'songs', clean.id), clean);
+      state.dirtyIds.delete(clean.id);
+      savePendingQueues();
+    } catch (e) {
+      console.warn('Queued personal cloud save:', e);
+    }
+  }
+  return clean;
+}
+
+async function persistLibraryDefaultSpeed(song, scrollSpeed) {
+  if (!isAdmin() || song.source !== 'library') return false;
+  if (!state.fbReady || !state.user) {
+    throw new Error('Cloud connection required to update Library default');
+  }
+
+  const clamped = Math.max(1, Math.min(100, Number(scrollSpeed) || 35));
+  const { doc, setDoc } = state.fb.fsMod;
+  await setDoc(doc(state.db, 'library_songs', song.id), { scrollSpeed: clamped }, { merge: true });
+
+  const idx = state.librarySongs.findIndex(s => s.id === song.id);
+  if (idx >= 0) {
+    state.librarySongs[idx] = { ...state.librarySongs[idx], scrollSpeed: clamped };
+  }
+  if (state.directLibrarySong && state.directLibrarySong.id === song.id) {
+    state.directLibrarySong = { ...state.directLibrarySong, scrollSpeed: clamped };
+  }
+  saveLocalLibrary();
+  return true;
+}
+
+async function removeSong(songId, source = 'personal') {
+  if (!isSignedIn()) return;
+
+  if (source === 'library') {
+    if (!isAdmin()) return;
+    if (!state.fbReady || !state.user) {
+      throw new Error('Cloud connection required to delete from Library');
+    }
+    const { doc, deleteDoc } = state.fb.fsMod;
+    await deleteDoc(doc(state.db, 'library_songs', songId));
+
+    state.librarySongs = state.librarySongs.filter(s => s.id !== songId);
+    saveLocalLibrary();
+    updateAdminToolsUI();
+    updateBottomNavUI();
+    return;
+  }
+
+  state.personalSongs = state.personalSongs.filter(s => s.id !== songId);
+  state.dirtyIds.delete(songId);
+  state.deletedIds.add(songId);
+  saveLocalPersonalSongs();
+  savePendingQueues();
+  updateBottomNavUI();
+
+  if (state.fbReady && state.user) {
+    try {
+      const { doc, deleteDoc } = state.fb.fsMod;
+      await deleteDoc(doc(state.db, 'users', state.user.uid, 'songs', songId));
+      state.deletedIds.delete(songId);
+      savePendingQueues();
+    } catch (e) {
+      console.warn('Queued personal cloud delete:', e);
+    }
+  }
+}
+
+async function copyCurrentSongToLibrary() {
+  const song = getActiveSong();
+  if (!song || !isAdmin() || state.sharedSong || song.source !== 'personal') return;
+
+  const ok = await showConfirm({
+    title: 'Copy to Public Library',
+    message: `Create a separate copy of "${song.title}" in the public Library? Your original song in My Songs will remain unchanged.`,
+    okText: 'Copy to Library',
+    danger: false
+  });
+  if (!ok) return;
+
+  try {
+    const libraryCopy = normalizeSong({
+      ...song,
+      id: generateId(),
+      source: 'library',
+      isPublic: false,
+      favorite: false,
+      updatedAt: Date.now()
+    }, 'library');
+
+    const saved = await persistSong(libraryCopy, 'library');
+    if (!saved) return;
+    showToast('Copied to Public Library');
+  } catch (err) {
+    console.error('Copy to library failed:', err);
+    showToast(`Copy failed: ${err?.code || err?.message || 'Permission denied'}`);
+  }
+}
+
+async function saveUserSongPrefs(songId, patch, removeKeys = []) {
+  if (!isSignedIn()) {
+    promptSignIn('Sign in to save your preferences');
+    return false;
+  }
+
+  const next = {
+    ...(state.songPrefs[songId] || {}),
+    ...patch
+  };
+
+  for (const key of removeKeys) {
+    delete next[key];
+  }
+
+  const hasRemainingData =
+    next.transposeOffset !== undefined ||
+    next.capo !== undefined ||
+    next.scrollSpeed !== undefined ||
+    Boolean(next.favorite);
+
+  if (hasRemainingData) {
+    next.updatedAt = Date.now();
+    state.songPrefs[songId] = next;
+  } else {
+    delete state.songPrefs[songId];
+  }
+
+  state.dirtyPrefIds.add(songId);
+  saveLocalSongPrefs();
+  savePendingQueues();
+
+  if (state.fbReady && state.user) {
+    try {
+      const { doc, setDoc, deleteDoc } = state.fb.fsMod;
+      const ref = doc(state.db, 'users', state.user.uid, 'song_prefs', songId);
+      if (hasRemainingData) {
+        await setDoc(ref, next);
+      } else {
+        await deleteDoc(ref);
+      }
+      state.dirtyPrefIds.delete(songId);
+      savePendingQueues();
+    } catch (e) {
+      console.warn('Queued prefs save:', e);
+    }
+  }
+  return true;
+}
+
+async function loadSharedSongFromUrl(params = new URLSearchParams(window.location.search)) {
+  const libId = params.get('lib');
+  const uid = params.get('u');
+  const songId = params.get('s');
+
+  if (libId) {
+    let song = getSongById(libId, 'library');
+    if (!song) {
+      if (!state.fbReady) {
+        showToast('Cloud connection required to open this library song');
+        return false;
+      }
+      try {
+        const { doc, getDoc } = state.fb.fsMod;
+        const snap = await getDoc(doc(state.db, 'library_songs', libId));
+        if (!snap.exists()) {
+          showToast('Library song not found');
+          return false;
+        }
+        song = normalizeSong({ id: snap.id, ...snap.data(), source: 'library' }, 'library');
+        state.directLibrarySong = song;
+      } catch (err) {
+        console.warn('Library link load error:', err);
+        showToast('Unable to open library song');
+        return false;
+      }
+    }
+
+    history.replaceState({ view: 'song', songId: song.id, source: 'library' }, '', window.location.href);
+    openSong(song, false, { pushHistory: false });
+    return true;
+  }
+
+  if (!uid || !songId) return false;
+  if (!state.fbReady) {
+    showToast('Cloud connection required to open shared songs');
+    return false;
+  }
+
+  try {
+    const { doc, getDoc } = state.fb.fsMod;
+    const snap = await getDoc(doc(state.db, 'users', uid, 'songs', songId));
+    if (!snap.exists()) {
+      showToast('Shared song not found or link disabled');
+      return false;
+    }
+    const song = normalizeSong({ id: snap.id, ...snap.data(), source: 'personal' }, 'personal');
+    if (!song.isPublic) {
+      showToast('This share link is no longer public');
+      return false;
+    }
+    state.sharedSong = song;
+    openSong(song, true, { pushHistory: false });
+    return true;
+  } catch (err) {
+    console.warn('Shared song load error:', err);
+    showToast('Unable to open shared song');
+    return false;
+  }
+}
+
+// ============================================================
+// 6. VIEW NAVIGATION, BOTTOM TABS & HISTORY
+// ============================================================
+function isMainTabView(viewName = state.view) {
+  return viewName === 'library' || viewName === 'tuner' || viewName === 'metronome';
+}
+
+function updateBottomNavUI() {
+  const showNav = isMainTabView(state.view);
+  $('bottomNav').classList.toggle('hidden', !showNav);
+
+  $('countLibrary').textContent = String(state.librarySongs.length);
+  $('countPersonal').textContent = isSignedIn() ? String(state.personalSongs.length) : '0';
+
+  const activeNav =
+    state.view === 'tuner' ? 'tuner'
+      : state.view === 'metronome' ? 'metronome'
+        : (state.activeSource === 'personal' ? 'personal' : 'library');
+
+  const items = [
+    ['navLibrary', 'library'],
+    ['navPersonal', 'personal'],
+    ['navTuner', 'tuner'],
+    ['navMetronome', 'metronome']
+  ];
+
+  for (const [id, key] of items) {
+    const el = $(id);
+    if (!el) continue;
+    const isActive = activeNav === key;
+    el.classList.toggle('active', isActive);
+    if (isActive) el.setAttribute('aria-current', 'page');
+    else el.removeAttribute('aria-current');
+  }
+}
+
+function updateHeaderActions() {
+  const viewName = state.view;
+  const onMainTab = isMainTabView(viewName);
+  const isShared = viewName === 'song' && Boolean(state.sharedSong);
+  const active = viewName === 'song' ? getActiveSong() : null;
+  const editable = viewName === 'song' && canEditSong(active);
+  const canCopyToLib = viewName === 'song' && isAdmin() && !isShared && Boolean(active && active.source === 'personal');
+  const shareable = viewName === 'song' && !isShared && Boolean(active) && isSignedIn();
+
+  $('btnBack').classList.toggle('hidden', onMainTab);
+  $('brandIcon').classList.toggle('hidden', !onMainTab);
+  $('sharedBadge').classList.toggle('hidden', !isShared);
+  $('btnCopyToLibrary').classList.toggle('hidden', !canCopyToLib);
+  $('btnEditSong').classList.toggle('hidden', !editable);
+  $('btnShareSong').classList.toggle('hidden', !shareable);
+  $('btnSaveSharedCopy').classList.toggle('hidden', !isShared);
+}
+
+function setView(viewName, options = {}) {
+  const { preserveQuery = false } = options;
+
+  if (state.view === 'song' && viewName !== 'song') {
+    stopAutoScroll();
+  }
+  if (state.view === 'tuner' && viewName !== 'tuner') {
+    stopTuner();
+  }
+
+  state.view = viewName;
+
+  $('viewLibrary').classList.toggle('hidden', viewName !== 'library');
+  $('viewSong').classList.toggle('hidden', viewName !== 'song');
+  $('viewEditor').classList.toggle('hidden', viewName !== 'editor');
+  $('viewTuner').classList.toggle('hidden', viewName !== 'tuner');
+  $('viewMetronome').classList.toggle('hidden', viewName !== 'metronome');
+
+  updateHeaderActions();
+  updateBottomNavUI();
+
+  if (viewName === 'library') {
+    state.directLibrarySong = null;
+    $('headerTitle').textContent = 'Delights Chords';
+    if (!preserveQuery) clearUrlQueryIfPresent();
+    renderLibrary();
+  } else if (viewName === 'tuner' || viewName === 'metronome') {
+    $('headerTitle').textContent = 'Delights Chords';
+    if (!preserveQuery) clearUrlQueryIfPresent();
+  } else if (viewName === 'editor') {
+    if (!state.editingSongId) {
+      $('headerTitle').textContent = 'New Song';
+    } else if (state.editingOriginSource === 'library') {
+      $('headerTitle').textContent = 'Edit Library Song';
+    } else {
+      $('headerTitle').textContent = 'Edit Song';
+    }
+  }
+  window.scrollTo(0, 0);
+}
+
+function navigateToMainTab(tabKey) {
+  if (tabKey === 'tuner' || tabKey === 'metronome') {
+    history.replaceState({ view: tabKey }, '', window.location.pathname);
+    setView(tabKey);
+    return;
+  }
+
+  state.activeSource = tabKey === 'personal' ? 'personal' : 'library';
+  state.selectedTag = '';
+  history.replaceState({ view: 'library', source: state.activeSource }, '', window.location.pathname);
+  setView('library');
+}
+
+function pushViewHistory(view, extra = {}) {
+  try {
+    history.pushState({ view, ...extra }, '');
+    state.historyDepth++;
+  } catch {}
+}
+
+async function goBack() {
+  if (state.view === 'editor' && isEditorDirty()) {
+    const ok = await showConfirm({
+      title: 'Discard Changes?',
+      message: 'You have unsaved edits in this song. Leave without saving?',
+      okText: 'Discard',
+      danger: true,
+      skipHistoryOnOk: true
+    });
+    if (!ok) return;
+    state.editorSnapshot = '';
+
+    if (state.historyDepth > 0) {
+      // Pop both confirm modal history entry and editor view entry atomically
+      history.go(-2);
+      return;
+    }
+
+    // No prior view entry: pop confirm modal entry and go directly to song/library
+    state.ignoreNextPop = true;
+    history.back();
+    if (state.editingSongId) {
+      const existing = getSongById(state.editingSongId, state.editingOriginSource);
+      if (existing) {
+        openSong(existing, false, { pushHistory: false });
+        return;
+      }
+    }
+    setView('library');
+    return;
+  }
+
+  if (state.sharedSong && state.view === 'song') {
+    state.sharedSong = null;
+    clearUrlQueryIfPresent();
+    setView('library');
+    return;
+  }
+
+  if (state.historyDepth > 0) {
+    history.back();
+    return;
+  }
+
+  if (state.view === 'editor' && state.editingSongId) {
+    const existing = getSongById(state.editingSongId, state.editingOriginSource);
+    if (existing) {
+      openSong(existing, false, { pushHistory: false });
+      return;
+    }
+  }
+  setView('library');
+}
+
+function getSongById(id, source = null) {
+  if (!id) return null;
+  if (source === 'library') {
+    return state.librarySongs.find(s => s.id === id) ||
+      (state.directLibrarySong && state.directLibrarySong.id === id ? state.directLibrarySong : null);
+  }
+  if (source === 'personal') return state.personalSongs.find(s => s.id === id) || null;
+  return state.librarySongs.find(s => s.id === id) ||
+    state.personalSongs.find(s => s.id === id) ||
+    (state.directLibrarySong && state.directLibrarySong.id === id ? state.directLibrarySong : null);
+}
+
+function getCurrentSourceList() {
+  if (state.activeSource === 'personal') {
+    return isSignedIn() ? state.personalSongs : [];
+  }
+  return state.librarySongs;
+}
+
+// ============================================================
+// 7. LIBRARY & MY SONGS RENDERING
+// ============================================================
+function getFilteredSongs() {
+  const sourceList = getCurrentSourceList();
+  const q = state.search.trim().toLowerCase();
+
+  let list = sourceList.filter(song => {
+    const eff = getEffectiveSongPrefs(song);
+    if (state.onlyFav && !eff.favorite) return false;
+    if (state.selectedTag && !song.tags.includes(state.selectedTag)) return false;
+    if (!q) return true;
+    return getSongSearchHaystack(song).includes(q);
+  });
+
+  if (state.sortBy === 'title') {
+    list.sort((a, b) => a.title.localeCompare(b.title));
+  } else if (state.sortBy === 'artist') {
+    list.sort((a, b) => (a.artist || 'zzz').localeCompare(b.artist || 'zzz') || a.title.localeCompare(b.title));
+  } else {
+    list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  }
+
+  return list;
+}
+
+function renderTagFilters() {
+  const sourceList = getCurrentSourceList();
+  const tagSet = new Set();
+  for (const s of sourceList) {
+    for (const t of s.tags) tagSet.add(t);
+  }
+  const tags = Array.from(tagSet).sort((a, b) => a.localeCompare(b));
+  const row = $('tagFilterRow');
+
+  if (!tags.length) {
+    state.selectedTag = '';
+    row.classList.add('hidden');
+    row.innerHTML = '';
+    return;
+  }
+
+  if (state.selectedTag && !tagSet.has(state.selectedTag)) {
+    state.selectedTag = '';
+  }
+
+  row.classList.remove('hidden');
+  row.innerHTML = [
+    `<button type="button" class="chip-btn${!state.selectedTag ? ' active' : ''}" data-tag="">All</button>`,
+    ...tags.map(t => `<button type="button" class="chip-btn${state.selectedTag === t ? ' active' : ''}" data-tag="${escapeHtml(t)}">${escapeHtml(t)}</button>`)
+  ].join('');
+}
+
+function renderLibrary() {
+  updateBottomNavUI();
+  renderTagFilters();
+
+  const signedIn = isSignedIn();
+  const isPersonalTab = state.activeSource === 'personal';
+
+  // '+ Song' action bar appears ONLY in My Songs tab (for both signed-in and guest users)
+  $('mySongsActionBar').classList.toggle('hidden', !isPersonalTab);
+  if (isPersonalTab) {
+    $('mySongsBarHint').textContent = signedIn
+      ? 'Private to your account & cloud synced'
+      : 'Tap + Song to sign in and build your personal songbook';
+  }
+
+  const sourceList = getCurrentSourceList();
+  const filtered = getFilteredSongs();
+  const listEl = $('songList');
+  const emptyEl = $('emptyLibrary');
+  const countEl = $('songCount');
+
+  if (!sourceList.length) {
+    listEl.innerHTML = '';
+    countEl.textContent = '';
+    emptyEl.classList.remove('hidden');
+
+    if (isPersonalTab) {
+      $('emptyTitle').textContent = 'Your personal songbook is empty';
+      $('emptyDesc').textContent = signedIn
+        ? 'Songs added here are private to your account only.'
+        : 'Create and save your own private chord sheets & tabs. Tap + Song to sign in.';
+      $('btnEmptyAdd').classList.remove('hidden');
+    } else {
+      $('emptyTitle').textContent = 'Library is empty';
+      $('emptyDesc').textContent = isAdmin()
+        ? 'Add songs in My Songs first, then open any song and tap "Copy to Library" to publish it here.'
+        : 'Songs published to the Delights Chords library will appear here.';
+      $('btnEmptyAdd').classList.add('hidden');
+    }
+    return;
+  }
+
+  emptyEl.classList.add('hidden');
+  const label = isPersonalTab ? 'personal song' : 'library song';
+  countEl.textContent = `${filtered.length} of ${sourceList.length} ${label}${sourceList.length === 1 ? '' : 's'}`;
+
+  if (!filtered.length) {
+    listEl.innerHTML = '<div class="empty-state"><p>No matching songs found.</p></div>';
+    return;
+  }
+
+  listEl.innerHTML = filtered.map(song => {
+    const eff = getEffectiveSongPrefs(song);
+    const effKey = transposeKey(song.key, eff.transposeOffset);
+    const chips = [];
+    if (effKey) chips.push(`<span class="meta-chip accent">Key ${escapeHtml(effKey)}</span>`);
+    if (eff.capo > 0) chips.push(`<span class="meta-chip">Capo ${eff.capo}</span>`);
+    if (song.bpm) chips.push(`<span class="meta-chip">${song.bpm} BPM</span>`);
+    if (song.source === 'library') chips.push('<span class="meta-chip shared">Library</span>');
+    else if (song.isPublic) chips.push('<span class="meta-chip shared">Shared</span>');
+    for (const t of song.tags.slice(0, 3)) {
+      chips.push(`<span class="meta-chip">${escapeHtml(t)}</span>`);
+    }
+
+    const favHtml = `<button type="button" class="song-card-fav${eff.favorite ? ' is-fav' : ''}" data-fav-id="${escapeHtml(song.id)}" data-fav-source="${song.source}" aria-label="${eff.favorite ? 'Remove favorite' : 'Add favorite'}">${eff.favorite ? '★' : '☆'}</button>`;
+
+    return `
+      <div class="song-card" role="button" tabindex="0" data-song-id="${escapeHtml(song.id)}" data-song-source="${song.source}">
+        <div class="song-card-main">
+          <div class="song-card-title">${escapeHtml(song.title)}</div>
+          <div class="song-card-artist">${escapeHtml(song.artist || 'Unknown Artist')}</div>
+          <div class="song-card-meta">${chips.join('')}</div>
+        </div>
+        ${favHtml}
+      </div>
+    `;
+  }).join('');
+}
+
+// ============================================================
+// 8. SONG PERFORMANCE VIEW & INLINE MINI-METRONOME
+// ============================================================
+function syncSongMiniMetroUI({ running = isMetronomeRunning(), bpm = getMetronomeBpm() } = {}) {
+  const bpmEl = $('songMetroBpmVal');
+  const toggleBtn = $('btnSongMetroToggle');
+  const dotEl = $('songMetroDot');
+
+  if (bpmEl) bpmEl.textContent = String(bpm);
+  if (toggleBtn) {
+    toggleBtn.textContent = running ? '⏸ Stop' : '▶ Start';
+    toggleBtn.classList.toggle('active', running);
+  }
+  if (dotEl && !running) {
+    clearTimeout(miniMetroPulseTimer);
+    dotEl.classList.remove('pulse', 'accent');
+  }
+}
+
+function flashSongMiniMetroDot({ isAccent = false } = {}) {
+  if (state.view !== 'song') return;
+  const dotEl = $('songMetroDot');
+  if (!dotEl) return;
+
+  dotEl.classList.remove('pulse', 'accent');
+  // Force reflow so rapid beats pulse crisply
+  void dotEl.offsetWidth;
+  dotEl.classList.add('pulse');
+  if (isAccent) dotEl.classList.add('accent');
+
+  clearTimeout(miniMetroPulseTimer);
+  miniMetroPulseTimer = setTimeout(() => {
+    dotEl.classList.remove('pulse', 'accent');
+  }, 115);
+}
+
+function openSong(song, isShared = false, options = {}) {
+  const { pushHistory = true } = options;
+  state.sharedSong = isShared ? song : null;
+  state.currentSongId = isShared ? null : song.id;
+  state.currentSongSource = isShared ? null : song.source;
+
+  const eff = isShared
+    ? { transposeOffset: song.transposeOffset || 0, capo: song.capo || 0, scrollSpeed: song.scrollSpeed || 35 }
+    : getEffectiveSongPrefs(song);
+
+  state.viewTranspose = eff.transposeOffset;
+  state.viewCapo = eff.capo;
+  state.viewScrollSpeed = eff.scrollSpeed;
+  state.showChordsBar = Boolean(state.prefs.showChordsBar);
+
+  if (song.bpm && !isMetronomeRunning()) {
+    setMetronomeBpm(song.bpm);
+  }
+
+  if (pushHistory) {
+    pushViewHistory('song', { songId: song.id, source: song.source });
+  }
+  setView('song');
+  renderSongView(song, true);
+  syncSongMiniMetroUI();
+}
+
+function getActiveSong() {
+  return state.sharedSong || getSongById(state.currentSongId, state.currentSongSource);
+}
+
+function getAudioPitchOffset() {
+  // Displayed chord shapes played with a capo sound viewCapo semitones higher
+  return Math.max(0, Number(state.viewCapo) || 0);
+}
+
+function renderSongView(song, syncControls = true) {
+  const eff = state.sharedSong
+    ? { transposeOffset: song.transposeOffset || 0, capo: song.capo || 0, scrollSpeed: song.scrollSpeed || 35, favorite: false }
+    : getEffectiveSongPrefs(song);
+
+  $('headerTitle').textContent = song.title;
+  $('songTitleDisplay').textContent = song.title;
+  $('songArtistDisplay').textContent = song.artist || '';
+  $('songArtistDisplay').classList.toggle('hidden', !song.artist);
+
+  const favBtn = $('btnToggleFav');
+  favBtn.classList.toggle('hidden', Boolean(state.sharedSong));
+  favBtn.classList.toggle('is-fav', eff.favorite);
+  favBtn.textContent = eff.favorite ? '★' : '☆';
+
+  const capoActive = Boolean(state.prefs.capoTranspose && state.viewCapo > 0);
+  const shapeShift = capoActive ? (state.viewTranspose - state.viewCapo) : state.viewTranspose;
+  const effKey = transposeKey(song.key, state.viewTranspose);
+  const shapeKey = capoActive ? transposeKey(song.key, shapeShift) : '';
+
+  const meta = [];
+  if (effKey) meta.push(`<span class="meta-chip accent">Key ${escapeHtml(effKey)}</span>`);
+  if (state.viewCapo > 0) {
+    const capoLabel = capoActive && shapeKey
+      ? `Capo ${state.viewCapo} (${escapeHtml(shapeKey)} shapes)`
+      : `Capo ${state.viewCapo}`;
+    meta.push(`<span class="meta-chip accent">${capoLabel}</span>`);
+  }
+  if (song.bpm) {
+    meta.push(`<button type="button" class="meta-chip clickable" data-open-bpm="${song.bpm}" title="Start inline beat at ${song.bpm} BPM">♩ ${song.bpm} BPM</button>`);
+  }
+  if (song.tuning && song.tuning !== 'Standard') {
+    const tuningPresetKey = matchTuningPresetKey(song.tuning);
+    if (tuningPresetKey) {
+      meta.push(`<button type="button" class="meta-chip clickable" data-open-tuning="${escapeHtml(tuningPresetKey)}" title="Open Tuner in ${escapeHtml(song.tuning)}">🎸 ${escapeHtml(song.tuning)}</button>`);
+    } else {
+      meta.push(`<span class="meta-chip">${escapeHtml(song.tuning)}</span>`);
+    }
+  }
+  if (song.strumming) meta.push(`<span class="meta-chip">${escapeHtml(song.strumming)}</span>`);
+  if (song.source === 'library' && !state.sharedSong) meta.push('<span class="meta-chip shared">Library</span>');
+  for (const t of song.tags) meta.push(`<span class="meta-chip">${escapeHtml(t)}</span>`);
+  $('songMetaRow').innerHTML = meta.join('');
+
+  const notesEl = $('songNotesDisplay');
+  notesEl.textContent = song.notes || '';
+  notesEl.classList.toggle('hidden', !song.notes);
+
+  if (syncControls) {
+    $('capoSelect').value = String(state.viewCapo);
+    $('scrollSpeedSlider').value = String(state.viewScrollSpeed);
+    $('scrollSpeedVal').textContent = String(state.viewScrollSpeed);
+    applyFontSize();
+  }
+
+  $('transposeReadout').textContent = state.viewTranspose > 0 ? `+${state.viewTranspose}` : String(state.viewTranspose);
+  $('btnToggleChordsBar').classList.toggle('active', state.showChordsBar);
+
+  const preferFlat = shouldUseFlats(song.key, shapeShift);
+  const { html, chords } = renderSongHtml(song.content, shapeShift, preferFlat);
+  $('songBody').innerHTML = html || '<div class="comment-line">No lyrics or chords yet.</div>';
+
+  renderChordsUsedStrip(chords);
+  updateSaveViewPrefsButton(song);
+
+  if (isAudioScrollRunning()) {
+    refreshAudioScrollTargets($('songBody'), getAudioPitchOffset());
+  }
+}
+
+function updateSaveViewPrefsButton(song) {
+  const saveBtn = $('btnSaveViewPrefs');
+  const resetBtn = $('btnResetViewPrefs');
+
+  if (state.sharedSong) {
+    saveBtn.classList.add('hidden');
+    resetBtn.classList.add('hidden');
+    return;
+  }
+
+  const eff = getEffectiveSongPrefs(song);
+  const dirty =
+    state.viewTranspose !== eff.transposeOffset ||
+    state.viewCapo !== eff.capo ||
+    state.viewScrollSpeed !== eff.scrollSpeed;
+
+  const speedDiffFromBase = state.viewScrollSpeed !== (song.scrollSpeed || 35);
+  const adminLibSpeedChanged = isAdmin() && song.source === 'library' && speedDiffFromBase;
+
+  if (adminLibSpeedChanged && state.viewTranspose === eff.transposeOffset && state.viewCapo === eff.capo) {
+    saveBtn.textContent = 'Save Default';
+    saveBtn.title = 'Save scroll speed as default for all Library users';
+  } else {
+    saveBtn.textContent = 'Save Prefs';
+    saveBtn.title = isAdmin() && song.source === 'library'
+      ? 'Save scroll speed as Library default and key/capo to your personal prefs'
+      : 'Save your personal preferences for this song';
+  }
+
+  saveBtn.classList.toggle('hidden', !dirty);
+
+  const differsFromSongBase =
+    state.viewTranspose !== (song.transposeOffset || 0) ||
+    state.viewCapo !== (song.capo || 0) ||
+    state.viewScrollSpeed !== (song.scrollSpeed || 35);
+  const canReset = differsFromSongBase || hasSavedPersonalOverride(song.id);
+  resetBtn.classList.toggle('hidden', !canReset);
+}
+
+function renderChordsUsedStrip(chords) {
+  const strip = $('chordsUsedStrip');
+  if (!state.showChordsBar || !chords.length) {
+    strip.classList.add('hidden');
+    strip.innerHTML = '';
+    return;
+  }
+
+  strip.classList.remove('hidden');
+  strip.innerHTML = chords.map(name => {
+    const { positions } = getChordPositions(name);
+    const svg = positions.length
+      ? renderChordSvg(positions[0], { compact: true })
+      : renderUnknownChordSvg(name, { compact: true });
+    return `
+      <div class="chord-strip-card" role="button" tabindex="0" data-chord="${escapeHtml(name)}">
+        <div class="chord-strip-name">${escapeHtml(name)}</div>
+        ${svg}
+      </div>
+    `;
+  }).join('');
+}
+
+// ============================================================
+// 9. CHORD DIAGRAM MODAL
+// ============================================================
+function openChordModal(chordName) {
+  const info = getChordPositions(chordName);
+  state.modalChordName = chordName;
+  state.modalPositions = info.positions;
+  state.modalVoicingIndex = 0;
+
+  $('chordModalTitle').textContent = info.simplified ? `${chordName} (basic)` : chordName;
+  renderChordModalVoicing();
+  openModal('modalChord');
+}
+
+function renderChordModalVoicing() {
+  const list = state.modalPositions;
+  const box = $('chordSvgContainer');
+  const counter = $('voicingCounter');
+
+  if (!list.length) {
+    box.innerHTML = renderUnknownChordSvg(state.modalChordName, { compact: false });
+    counter.textContent = '0 / 0';
+    $('btnVoicingPrev').disabled = true;
+    $('btnVoicingNext').disabled = true;
+    return;
+  }
+
+  const idx = ((state.modalVoicingIndex % list.length) + list.length) % list.length;
+  state.modalVoicingIndex = idx;
+  box.innerHTML = renderChordSvg(list[idx], { compact: false });
+  counter.textContent = `${idx + 1} / ${list.length}`;
+  $('btnVoicingPrev').disabled = list.length <= 1;
+  $('btnVoicingNext').disabled = list.length <= 1;
+}
+
+// ============================================================
+// 10. SHARED WAKE LOCK & HYBRID AUTO-SCROLL
+// ============================================================
+async function syncWakeLock() {
+  if (!('wakeLock' in navigator)) return;
+
+  if (state.wakeLockHolders.size > 0) {
+    if (state.wakeLock) return;
+    try {
+      state.wakeLock = await navigator.wakeLock.request('screen');
+      $('wakeLockBadge').classList.remove('hidden');
+      state.wakeLock.addEventListener('release', () => {
+        state.wakeLock = null;
+        if (state.wakeLockHolders.size === 0) {
+          $('wakeLockBadge').classList.add('hidden');
+        }
+      });
+    } catch {}
+  } else if (state.wakeLock) {
+    try {
+      await state.wakeLock.release();
+    } catch {}
+    state.wakeLock = null;
+    $('wakeLockBadge').classList.add('hidden');
+  } else {
+    $('wakeLockBadge').classList.add('hidden');
+  }
+}
+
+function setWakeLockHolder(holderKey, active) {
+  if (active) state.wakeLockHolders.add(holderKey);
+  else state.wakeLockHolders.delete(holderKey);
+  syncWakeLock();
+}
+
+function setAudioStatusPill({ text = '', state: pillState = 'hidden' } = {}) {
+  const el = $('audioScrollStatus');
+  if (!el) return;
+  if (pillState === 'hidden' || !text) {
+    el.classList.add('hidden');
+    el.classList.remove('listening', 'active-match');
+    el.textContent = '';
+    return;
+  }
+  el.textContent = text;
+  el.classList.remove('hidden', 'listening', 'active-match');
+  el.classList.add(pillState === 'active-match' ? 'active-match' : 'listening');
+}
+
+function getScrollPxPerSec(speedVal) {
+  const clamped = Math.max(1, Math.min(100, Number(speedVal) || 35));
+  const norm = (clamped - 1) / 99;
+  return 4 + Math.pow(norm, 1.35) * 50;
+}
+
+function isPageAtBottom() {
+  return window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
+}
+
+function startScrollLoop() {
+  state.scrolling = true;
+  state.scrollLastTs = performance.now();
+  state.scrollCarry = 0;
+  state.scrollYieldUntil = 0;
+  updateScrollButton();
+  setWakeLockHolder('scroll', true);
+
+  const step = ts => {
+    if (!state.scrolling) return;
+    const dt = Math.min((ts - state.scrollLastTs) / 1000, 0.1);
+    state.scrollLastTs = ts;
+
+    const shouldAdvance =
+      ts >= state.scrollYieldUntil &&
+      (state.scrollMode === 'auto' || (state.scrollMode === 'sound' && state.audioSoundActive));
+
+    if (shouldAdvance) {
+      const pxPerSec = getScrollPxPerSec(state.viewScrollSpeed);
+      state.scrollCarry += pxPerSec * dt;
+
+      if (state.scrollCarry >= 1) {
+        const move = Math.floor(state.scrollCarry);
+        state.scrollCarry -= move;
+        window.scrollBy(0, move);
+      }
+
+      if (isPageAtBottom()) {
+        stopAutoScroll();
+        showToast('Reached end of song');
+        return;
+      }
+    }
+
+    state.scrollRaf = requestAnimationFrame(step);
+  };
+
+  state.scrollRaf = requestAnimationFrame(step);
+}
+
+async function toggleAutoScroll() {
+  if (state.scrolling || state.countdownTimer || isAudioScrollRunning()) {
+    stopAutoScroll();
+    return;
+  }
+
+  if (state.scrollMode === 'auto' || state.scrollMode === 'sound') {
+    if (document.documentElement.scrollHeight - window.innerHeight <= 4) {
+      showToast('Song already fits on screen');
+      return;
+    }
+    if (isPageAtBottom()) {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }
+
+  // Hybrid Mic modes ('sound' or 'chord')
+  if (state.scrollMode === 'sound' || state.scrollMode === 'chord') {
+    stopTuner();
+    stopMetronome();
+    state.audioSoundActive = false;
+
+    const started = await startAudioScroll({
+      mode: state.scrollMode,
+      container: $('songBody'),
+      pitchOffset: getAudioPitchOffset(),
+      onSoundActivity: active => {
+        state.audioSoundActive = Boolean(active);
+      },
+      onModeChange: nextMode => {
+        state.scrollMode = nextMode;
+        if ($('scrollModeSelect')) $('scrollModeSelect').value = nextMode;
+      },
+      onStatus: setAudioStatusPill,
+      onToast: showToast,
+      onWakeLockChange: active => setWakeLockHolder('audioScroll', active)
+    });
+
+    if (!started) {
+      updateScrollButton(false);
+      return;
+    }
+
+    const activeMode = getAudioScrollMode() || state.scrollMode;
+    if (activeMode === 'sound') {
+      if (document.documentElement.scrollHeight - window.innerHeight <= 4) {
+        stopAutoScroll();
+        showToast('Song already fits on screen');
+        return;
+      }
+      if (isPageAtBottom()) {
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }
+      startScrollLoop();
+    } else {
+      updateScrollButton(false);
+    }
+    return;
+  }
+
+  // Classic Auto-Scroll mode
+  if (!state.prefs.countdown) {
+    startScrollLoop();
+    return;
+  }
+
+  let count = 3;
+  const badge = $('scrollCountdown');
+  badge.textContent = String(count);
+  badge.classList.remove('hidden');
+  updateScrollButton(true);
+
+  state.countdownTimer = setInterval(() => {
+    count--;
+    if (count <= 0) {
+      clearInterval(state.countdownTimer);
+      state.countdownTimer = null;
+      badge.classList.add('hidden');
+      startScrollLoop();
+    } else {
+      badge.textContent = String(count);
+    }
+  }, 1000);
+}
+
+function stopAutoScroll() {
+  if (state.countdownTimer) {
+    clearInterval(state.countdownTimer);
+    state.countdownTimer = null;
+  }
+  if (state.scrollRaf) {
+    cancelAnimationFrame(state.scrollRaf);
+    state.scrollRaf = null;
+  }
+  state.scrolling = false;
+  state.audioSoundActive = false;
+  stopAudioScroll();
+  setAudioStatusPill({ text: '', state: 'hidden' });
+  $('scrollCountdown').classList.add('hidden');
+  updateScrollButton(false);
+  setWakeLockHolder('scroll', false);
+  setWakeLockHolder('audioScroll', false);
+}
+
+function updateScrollButton(counting = false) {
+  const btn = $('btnScrollToggle');
+  const micActive = isAudioScrollRunning();
+  if (state.scrolling || micActive) {
+    btn.textContent = state.scrollMode === 'auto' ? '⏸ Pause' : '⏹ Stop';
+    btn.classList.add('active');
+  } else if (counting) {
+    btn.textContent = '✕ Cancel';
+    btn.classList.add('active');
+  } else {
+    btn.textContent = state.scrollMode === 'auto' ? '▶ Scroll' : '🎤 Listen';
+    btn.classList.remove('active');
+  }
+}
+
+// ============================================================
+// 11. SONG EDITOR, TAP-TO-PLACE CHORDS & VISUAL TAB BUILDER
+// ============================================================
+function getEditorFormSnapshot() {
+  return JSON.stringify([
+    $('edTitle').value,
+    $('edArtist').value,
+    $('edKey').value,
+    $('edCapo').value,
+    $('edBpm').value,
+    $('edTuning').value,
+    $('edStrumming').value,
+    $('edTags').value,
+    $('edNotes').value,
+    $('edContent').value
+  ]);
+}
+
+function isEditorDirty() {
+  return state.view === 'editor' && Boolean(state.editorSnapshot) && getEditorFormSnapshot() !== state.editorSnapshot;
+}
+
+function setEditorMode(mode) {
+  state.editorMode = mode;
+  $('edContent').classList.toggle('hidden', mode !== 'text');
+  $('edTapEditor').classList.toggle('hidden', mode !== 'tap');
+  $('edPreview').classList.toggle('hidden', mode !== 'preview');
+
+  $('btnToggleTapMode').classList.toggle('active', mode === 'tap');
+  $('btnToggleTapMode').textContent = mode === 'tap' ? 'Text Edit' : 'Tap Chords';
+  $('btnTogglePreview').classList.toggle('active', mode === 'preview');
+  $('btnTogglePreview').textContent = mode === 'preview' ? 'Edit' : 'Preview';
+
+  if (mode === 'tap') {
+    renderTapEditor();
+  } else if (mode === 'preview') {
+    const { html } = renderSongHtml($('edContent').value, 0, shouldUseFlats($('edKey').value, 0));
+    $('edPreview').innerHTML = html || '<div class="comment-line">Nothing to preview yet.</div>';
+  }
+  renderQuickChordChips();
+}
+
+function openEditor(song = null, options = {}) {
+  if (!isSignedIn()) {
+    promptSignIn('Sign in to add or edit songs');
+    return;
+  }
+  if (song && !canEditSong(song)) {
+    showToast('Only Admin can edit Library songs');
+    return;
+  }
+
+  const { pushHistory = true } = options;
+  state.editingSongId = song ? song.id : null;
+  state.editingOriginSource = song ? song.source : null;
+
+  initTabBuilderGrid(16);
+
+  $('edTitle').value = song ? song.title : '';
+  $('edArtist').value = song ? song.artist : '';
+  $('edKey').value = normalizeEditorKey(song ? song.key : 'G');
+  $('edCapo').value = song ? song.capo : 0;
+  $('edBpm').value = song && song.bpm ? song.bpm : '';
+  setEditorTuningValue(song ? song.tuning : 'Standard');
+  $('edStrumming').value = song ? song.strumming : '';
+  $('edTags').value = song ? song.tags.join(', ') : '';
+  $('edNotes').value = song ? song.notes : '';
+  $('edContent').value = song ? song.content : '';
+
+  const keyChords = getChordsForKey($('edKey').value || 'G');
+  state.tapActiveChord = keyChords[0] || 'G';
+  state.tapGranularity = 'word';
+  $('btnTapGranularity').textContent = 'Word';
+  $('btnTapGranularity').classList.remove('active');
+  $('tapActiveChordDisplay').textContent = state.tapActiveChord;
+
+  $('btnDeleteSong').classList.toggle('hidden', !song);
+  setEditorMode('text');
+
+  state.editorSnapshot = getEditorFormSnapshot();
+
+  if (pushHistory) {
+    pushViewHistory('editor', { editingSongId: state.editingSongId, source: state.editingOriginSource });
+  }
+  setView('editor');
+}
+
+function extractUsedChordsFromEditor() {
+  const text = $('edContent').value || '';
+  const used = [];
+  const re = /\[([^\]]+)\]/g;
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    const c = m[1].trim();
+    if (isPlayableChord(c)) used.push(c);
+  }
+  return used;
+}
+
+function renderQuickChordChips() {
+  const key = $('edKey').value || 'G';
+  const baseChords = getChordsForKey(key);
+  const usedChords = extractUsedChordsFromEditor();
+  const chordSet = new Set(baseChords);
+  for (const c of usedChords) chordSet.add(c);
+  if (state.editorMode === 'tap' && state.tapActiveChord) {
+    chordSet.add(state.tapActiveChord);
+  }
+
+  const chords = Array.from(chordSet);
+  const sections = ['{Intro}', '{Verse}', '{Chorus}', '{Bridge}', '{Solo}'];
+  const inTap = state.editorMode === 'tap';
+
+  const chordButtons = chords.map(c => {
+    const sel = inTap && state.tapActiveChord === c ? ' selected' : '';
+    return `<button type="button" class="quick-chip${sel}" data-chord-chip="${escapeHtml(c)}">${escapeHtml(c)}</button>`;
+  });
+
+  const metaButtons = inTap
+    ? []
+    : sections.map(x => `<button type="button" class="quick-chip chip-meta" data-insert="${escapeHtml(x)}\n">${escapeHtml(x.replace(/[{}]/g, ''))}</button>`);
+
+  $('quickChordChips').innerHTML = [...chordButtons, ...metaButtons].join('');
+}
+
+function insertAtCursor(textarea, text) {
+  const start = textarea.selectionStart ?? textarea.value.length;
+  const end = textarea.selectionEnd ?? textarea.value.length;
+  const before = textarea.value.slice(0, start);
+  const after = textarea.value.slice(end);
+  textarea.value = before + text + after;
+  const nextPos = start + text.length;
+  textarea.focus();
+  textarea.setSelectionRange(nextPos, nextPos);
+}
+
+// --- Tap-to-Place Chord Mode (Word + Syllable Support) ---
+function tokenizeLyricLineForTap(line, granularity = 'word') {
+  const tokens = [];
+  const re = /\[([^\]]+)\]|(\s+|[^\s\[\]]+)/g;
+  let pendingChord = '';
+  let m;
+
+  while ((m = re.exec(line)) !== null) {
+    if (m[1] !== undefined) {
+      if (pendingChord) {
+        tokens.push({ chord: pendingChord, text: '' });
+      }
+      pendingChord = m[1].trim();
+    } else if (m[2] !== undefined) {
+      const part = m[2];
+      if (/^\s+$/.test(part)) {
+        if (pendingChord) {
+          tokens.push({ chord: pendingChord, text: '' });
+          pendingChord = '';
+        }
+        tokens.push({ chord: '', text: part, isSpace: true });
+      } else if (granularity === 'syllable') {
+        const units = splitGraphemes(part);
+        units.forEach((u, idx) => {
+          tokens.push({ chord: idx === 0 ? pendingChord : '', text: u });
+        });
+        pendingChord = '';
+      } else {
+        tokens.push({ chord: pendingChord, text: part });
+        pendingChord = '';
+      }
+    }
+  }
+
+  if (pendingChord) {
+    tokens.push({ chord: pendingChord, text: '' });
+  }
+  return tokens;
+}
+
+function rebuildLineFromTapTokens(tokens) {
+  return tokens
+    .filter(t => t.chord || t.text)
+    .map(t => (t.chord ? `[${t.chord}]` : '') + t.text)
+    .join('');
+}
+
+function renderTapEditor() {
+  const raw = $('edContent').value;
+  const lines = raw.replace(/\r\n?/g, '\n').split('\n');
+  const container = $('tapEditorLines');
+  const isSyl = state.tapGranularity === 'syllable';
+
+  $('tapActiveChordDisplay').textContent = state.tapActiveChord;
+  $('btnTapGranularity').textContent = isSyl ? 'Syllable' : 'Word';
+  $('btnTapGranularity').classList.toggle('active', isSyl);
+
+  if (!raw.trim()) {
+    container.innerHTML = '<div class="comment-line">Type or paste your lyrics in Text Edit first, then switch to Tap Chords to place chords with one tap.</div>';
+    return;
+  }
+
+  let inTab = false;
+  const html = [];
+
+  lines.forEach((line, lineIdx) => {
+    const trimmed = line.trim();
+
+    if (inTab) {
+      html.push(`<div class="tap-line-tab">${escapeHtml(line)}</div>`);
+      if (/^\{(?:eot|end_of_tab|\/tab)\}$/i.test(trimmed)) inTab = false;
+      return;
+    }
+
+    if (/^\{(?:sot|start_of_tab|tab)\}$/i.test(trimmed)) {
+      inTab = true;
+      html.push(`<div class="tap-line-section">Guitar Tab</div>`);
+      return;
+    }
+
+    if (isTabLine(line)) {
+      html.push(`<div class="tap-line-tab">${escapeHtml(line)}</div>`);
+      return;
+    }
+
+    if (!trimmed) {
+      html.push('<div class="empty-line"></div>');
+      return;
+    }
+
+    if (/^\{[^{}]+\}$/.test(trimmed)) {
+      html.push(`<div class="tap-line-section">${escapeHtml(trimmed.replace(/[{}]/g, ''))}</div>`);
+      return;
+    }
+
+    const tokens = tokenizeLyricLineForTap(line, state.tapGranularity);
+    const pieces = tokens.map((tok, tokIdx) => {
+      if (tok.isSpace) return '<span class="tap-space" aria-hidden="true"></span>';
+      const pill = tok.chord
+        ? `<button type="button" class="tap-chord-pill" data-tap-remove="${lineIdx}:${tokIdx}" title="Tap to remove chord">${escapeHtml(tok.chord)} ✕</button>`
+        : '';
+      const word = tok.text
+        ? `<button type="button" class="tap-word${isSyl ? ' is-syl' : ''}" data-tap-place="${lineIdx}:${tokIdx}">${escapeHtml(tok.text)}</button>`
+        : '';
+      return `<span class="tap-token">${pill}${word}</span>`;
+    }).join('');
+
+    html.push(`
+      <div class="tap-line${isSyl ? ' syl-mode' : ''}">
+        ${pieces}
+        <button type="button" class="tap-end-slot" data-tap-append="${lineIdx}" title="Add chord at end of line">+ ${escapeHtml(state.tapActiveChord)}</button>
+      </div>
+    `);
+  });
+
+  container.innerHTML = html.join('');
+}
+
+function updateTapLine(lineIdx, mutator) {
+  const lines = $('edContent').value.replace(/\r\n?/g, '\n').split('\n');
+  if (lineIdx < 0 || lineIdx >= lines.length) return;
+  const tokens = tokenizeLyricLineForTap(lines[lineIdx], state.tapGranularity);
+  mutator(tokens);
+  lines[lineIdx] = rebuildLineFromTapTokens(tokens);
+  $('edContent').value = lines.join('\n');
+  renderQuickChordChips();
+  renderTapEditor();
+}
+
+// --- Visual Guitar Tab Builder ---
+function initTabBuilderGrid(cols = 16) {
+  state.tabCols = cols;
+  state.tabGrid = Array.from({ length: 6 }, () => Array(cols).fill(''));
+  state.tabSelRow = 0;
+  state.tabSelCol = 0;
+}
+
+function resizeTabBuilderCols(delta) {
+  const nextCols = Math.max(8, Math.min(48, state.tabCols + delta));
+  if (nextCols === state.tabCols) return;
+  for (let r = 0; r < 6; r++) {
+    if (nextCols > state.tabCols) {
+      state.tabGrid[r].push(...Array(nextCols - state.tabCols).fill(''));
+    } else {
+      state.tabGrid[r].length = nextCols;
+    }
+  }
+  state.tabCols = nextCols;
+  if (state.tabSelCol >= nextCols) state.tabSelCol = nextCols - 1;
+  renderTabBuilderGrid();
+}
+
+function renderTabFretKeypad() {
+  const frets = [...Array.from({ length: 23 }, (_, i) => String(i)), 'x'];
+  $('tabFretKeypad').innerHTML = frets
+    .map(f => `<button type="button" class="tab-key" data-fret="${f}">${f}</button>`)
+    .join('');
+}
+
+function renderTabBuilderGrid() {
+  const rowsHtml = TAB_STRINGS.map((strName, r) => {
+    const cells = state.tabGrid[r].map((val, c) => {
+      const sel = r === state.tabSelRow && c === state.tabSelCol ? ' selected' : '';
+      const hasVal = val ? ' has-val' : '';
+      const bar = c > 0 && c % 8 === 0 ? ' bar-divider' : '';
+      return `<button type="button" class="tab-cell${sel}${hasVal}${bar}" data-cell="${r}:${c}">${escapeHtml(val || '–')}</button>`;
+    }).join('');
+    return `<div class="tab-grid-row"><span class="tab-string-label">${strName}</span>${cells}</div>`;
+  }).join('');
+
+  $('tabBuilderGrid').innerHTML = rowsHtml;
+}
+
+function updateTabStackButtonUI() {
+  const btn = $('btnTabStackMode');
+  if (!btn) return;
+  btn.textContent = state.tabStackMode ? 'Stack: On' : 'Stack: Off';
+  btn.classList.toggle('active', state.tabStackMode);
+  btn.setAttribute('aria-pressed', String(state.tabStackMode));
+}
+
+function applyTabFret(fret) {
+  const r = state.tabSelRow;
+  const c = state.tabSelCol;
+  const cur = state.tabGrid[r][c] || '';
+
+  if (/[hp/\\b]$/.test(cur)) {
+    state.tabGrid[r][c] = cur + fret;
+  } else {
+    state.tabGrid[r][c] = fret;
+  }
+
+  if (!state.tabStackMode && state.tabSelCol < state.tabCols - 1) {
+    state.tabSelCol++;
+  }
+  renderTabBuilderGrid();
+}
+
+function applyTabTech(tech) {
+  let r = state.tabSelRow;
+  let c = state.tabSelCol;
+
+  if (!state.tabGrid[r][c] && c > 0 && state.tabGrid[r][c - 1]) {
+    c = c - 1;
+    state.tabSelCol = c;
+  }
+
+  const cur = state.tabGrid[r][c] || '';
+  if (!cur) {
+    showToast('Tap a fret number first');
+    return;
+  }
+
+  if (tech === '~') {
+    state.tabGrid[r][c] = cur.endsWith('~') ? cur : cur + '~';
+    if (!state.tabStackMode && state.tabSelCol < state.tabCols - 1) state.tabSelCol++;
+  } else {
+    state.tabGrid[r][c] = cur.replace(/[hp/\\b]$/, '') + tech;
+  }
+  renderTabBuilderGrid();
+}
+
+function formatTabBuilderOutput() {
+  let lastUsed = -1;
+  for (let c = state.tabCols - 1; c >= 0; c--) {
+    if (state.tabGrid.some(row => row[c])) {
+      lastUsed = c;
+      break;
+    }
+  }
+  const usedCols = Math.max(8, lastUsed + 1);
+
+  const colWidths = [];
+  for (let c = 0; c < usedCols; c++) {
+    let maxLen = 1;
+    for (let r = 0; r < 6; r++) {
+      const len = (state.tabGrid[r][c] || '').length;
+      if (len > maxLen) maxLen = len;
+    }
+    colWidths.push(maxLen + 1);
+  }
+
+  const outLines = TAB_STRINGS.map((strName, r) => {
+    let line = `${strName}|-`;
+    for (let c = 0; c < usedCols; c++) {
+      if (c > 0 && c % 8 === 0) line += '|-';
+      const val = state.tabGrid[r][c] || '';
+      const w = colWidths[c];
+      line += val + '-'.repeat(Math.max(1, w - val.length));
+    }
+    line += '|';
+    return line;
+  });
+
+  return `{sot}\n${outLines.join('\n')}\n{eot}\n`;
+}
+
+function openTabBuilderModal() {
+  if (!state.tabGrid.length) initTabBuilderGrid(16);
+  updateTabStackButtonUI();
+  renderTabBuilderGrid();
+  openModal('modalTabBuilder');
+}
+
+// ============================================================
+// 12. SHARE MODAL (SIGNED-IN USERS ONLY)
+// ============================================================
+function openShareModal() {
+  if (!isSignedIn()) return;
+  const song = getActiveSong();
+  if (!song || state.sharedSong) return;
+
+  if (song.source === 'library') {
+    $('shareToggleRow').classList.add('hidden');
+    const base = `${window.location.origin}${window.location.pathname}`;
+    const url = `${base}?lib=${encodeURIComponent(song.id)}`;
+    $('shareUrlInput').value = url;
+    $('shareLinkBox').classList.remove('hidden');
+    $('btnNativeShare').classList.toggle('hidden', !navigator.share);
+    $('shareStatusHint').textContent = 'Anyone with this link can open this Library song directly without signing in.';
+    openModal('modalShare');
+    return;
+  }
+
+  $('shareToggleRow').classList.remove('hidden');
+  if (!state.fbReady || !state.user) {
+    $('shareToggle').checked = false;
+    $('shareToggle').disabled = true;
+    $('shareLinkBox').classList.add('hidden');
+    $('shareStatusHint').textContent = 'Connect online and sign in to Cloud Sync in Settings to generate a public read-only link for friends.';
+    openModal('modalShare');
+    return;
+  }
+
+  $('shareToggle').disabled = false;
+  $('shareToggle').checked = Boolean(song.isPublic);
+  $('shareStatusHint').textContent = 'Anyone with the link can view, transpose, and auto-scroll this personal song without logging in.';
+  updateShareLinkUI(song);
+  openModal('modalShare');
+}
+
+function updateShareLinkUI(song) {
+  const box = $('shareLinkBox');
+  if (!song.isPublic || !state.user) {
+    box.classList.add('hidden');
+    return;
+  }
+  const base = `${window.location.origin}${window.location.pathname}`;
+  const url = `${base}?u=${encodeURIComponent(state.user.uid)}&s=${encodeURIComponent(song.id)}`;
+  $('shareUrlInput').value = url;
+  box.classList.remove('hidden');
+  $('btnNativeShare').classList.toggle('hidden', !navigator.share);
+}
+
+// ============================================================
+// 13. BACKUP & BATCHED RESTORE (PERSONAL & ADMIN LIBRARY)
+// ============================================================
+function downloadJsonFile(payload, filename) {
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function exportBackupJson(source = 'personal') {
+  if (!isSignedIn()) {
+    promptSignIn('Sign in to download your backup');
+    return;
+  }
+  if (source === 'library' && !isAdmin()) {
+    showToast('Admin access required');
+    return;
+  }
+
+  const songs = source === 'library' ? state.librarySongs : state.personalSongs;
+  const dateStr = new Date().toISOString().slice(0, 10);
+  const prefix = source === 'library' ? 'delights-chords-library' : 'delights-chords-backup';
+
+  downloadJsonFile({
+    app: 'Delights Chords',
+    scope: source,
+    version: APP_VERSION,
+    exportedAt: new Date().toISOString(),
+    songs
+  }, `${prefix}-${dateStr}.json`);
+
+  showToast(source === 'library' ? 'Library backup downloaded' : 'Backup downloaded');
+}
+
+async function handleRestoreFile(file, targetSource = 'personal') {
+  if (!isSignedIn()) {
+    promptSignIn('Sign in to restore a backup');
+    return;
+  }
+  if (targetSource === 'library' && !isAdmin()) {
+    showToast('Admin access required');
+    return;
+  }
+
+  try {
+    const text = await file.text();
+    const parsed = JSON.parse(text);
+    const incomingRaw = Array.isArray(parsed) ? parsed : parsed?.songs;
+    const incoming = Array.isArray(incomingRaw)
+      ? incomingRaw.filter(item =>
+          item && typeof item === 'object' &&
+          (String(item.title || '').trim() || String(item.content || '').trim())
+        )
+      : [];
+
+    if (!incoming.length) {
+      showToast('No valid songs found in backup file');
+      return;
+    }
+
+    const label = targetSource === 'library' ? 'Public Library' : 'My Songs';
+    const ok = await showConfirm({
+      title: `Restore to ${label}`,
+      message: `Merge ${incoming.length} song${incoming.length === 1 ? '' : 's'} from "${file.name}" into ${label}? Existing songs with matching IDs will be updated.`,
+      okText: 'Restore',
+      danger: false
+    });
+    if (!ok) return;
+
+    const now = Date.now();
+    const baseList = targetSource === 'library' ? state.librarySongs : state.personalSongs;
+    const songMap = new Map(baseList.map(s => [s.id, s]));
+    const restoredList = [];
+
+    for (const item of incoming) {
+      const clean = normalizeSong({
+        ...item,
+        source: targetSource,
+        isPublic: targetSource === 'library' ? false : Boolean(item?.isPublic),
+        updatedAt: Number(item?.updatedAt) || now
+      }, targetSource);
+      songMap.set(clean.id, clean);
+      if (targetSource === 'personal') {
+        state.dirtyIds.add(clean.id);
+        state.deletedIds.delete(clean.id);
+      }
+      restoredList.push(clean);
+    }
+
+    if (targetSource === 'library') {
+      if (!state.fbReady || !state.user) {
+        showToast('Cloud connection required to restore to Library');
+        return;
+      }
+      const { doc, writeBatch } = state.fb.fsMod;
+      const CHUNK = 400;
+      for (let i = 0; i < restoredList.length; i += CHUNK) {
+        const slice = restoredList.slice(i, i + CHUNK);
+        const batch = writeBatch(state.db);
+        for (const s of slice) {
+          batch.set(doc(state.db, 'library_songs', s.id), s);
+        }
+        await batch.commit();
+      }
+      state.librarySongs = Array.from(songMap.values());
+      saveLocalLibrary();
+      updateAdminToolsUI();
+    } else {
+      state.personalSongs = Array.from(songMap.values());
+      saveLocalPersonalSongs();
+      savePendingQueues();
+
+      if (state.fbReady && state.user) {
+        const { doc, writeBatch } = state.fb.fsMod;
+        const uid = state.user.uid;
+        const CHUNK = 400;
+        for (let i = 0; i < restoredList.length; i += CHUNK) {
+          const slice = restoredList.slice(i, i + CHUNK);
+          const batch = writeBatch(state.db);
+          for (const s of slice) {
+            batch.set(doc(state.db, 'users', uid, 'songs', s.id), s);
+          }
+          try {
+            await batch.commit();
+            for (const s of slice) state.dirtyIds.delete(s.id);
+          } catch (e) {
+            console.warn('Batch restore commit queued locally:', e);
+          }
+        }
+        savePendingQueues();
+      }
+    }
+
+    state.activeSource = targetSource;
+    setView('library');
+    showToast(`Restored ${restoredList.length} song${restoredList.length === 1 ? '' : 's'} to ${label}`);
+    closeModal('modalSettings');
+  } catch (err) {
+    console.error('Restore error:', err);
+    showToast('Could not restore backup file');
+  }
+}
+
+// ============================================================
+// 14. EVENT WIRING
+// ============================================================
+function bindEvents() {
+  // Block text selection, long-press menu & copy outside editable inputs/editors
+  document.addEventListener('selectstart', e => {
+    if (!isEditableTarget(e.target)) e.preventDefault();
+  });
+
+  document.addEventListener('contextmenu', e => {
+    if (!isEditableTarget(e.target)) e.preventDefault();
+  });
+
+  document.addEventListener('copy', e => {
+    if (!isEditableTarget(e.target) && !isEditableTarget(document.activeElement)) {
+      e.preventDefault();
+    }
+  });
+
+  $('btnBack').addEventListener('click', goBack);
+
+  const handleAddSongClick = () => {
+    if (!isSignedIn()) {
+      promptSignIn('Sign in to add your own songs');
+      return;
+    }
+    openEditor(null);
+  };
+  $('btnAddSong').addEventListener('click', handleAddSongClick);
+  $('btnEmptyAdd').addEventListener('click', handleAddSongClick);
+
+  $('btnCopyToLibrary').addEventListener('click', copyCurrentSongToLibrary);
+
+  $('btnEditSong').addEventListener('click', () => {
+    const song = getActiveSong();
+    if (song && canEditSong(song)) openEditor(song);
+  });
+
+  $('btnShareSong').addEventListener('click', openShareModal);
+
+  $('btnSaveSharedCopy').addEventListener('click', async () => {
+    if (!state.sharedSong) return;
+    if (!isSignedIn()) {
+      promptSignIn('Sign in to save a copy to My Songs');
+      return;
+    }
+    const copy = normalizeSong({
+      ...state.sharedSong,
+      id: generateId(),
+      source: 'personal',
+      isPublic: false,
+      favorite: false,
+      updatedAt: Date.now()
+    }, 'personal');
+    const saved = await persistSong(copy, 'personal');
+    if (!saved) return;
+    state.sharedSong = null;
+    state.activeSource = 'personal';
+    history.replaceState({ view: 'song', songId: saved.id, source: 'personal' }, '', window.location.pathname);
+    showToast('Saved to My Songs');
+    openSong(saved, false, { pushHistory: false });
+  });
+
+  $('btnSettings').addEventListener('click', () => openModal('modalSettings'));
+
+  // Bottom Navigation Tabs (Library | My Songs | Tuner | Metronome)
+  $('bottomNav').addEventListener('click', e => {
+    const btn = e.target.closest('[data-nav]');
+    if (!btn) return;
+    navigateToMainTab(btn.dataset.nav);
+  });
+
+  // Custom Confirm Modal controls
+  $('btnCloseConfirm').addEventListener('click', () => resolveConfirm(false));
+  $('btnConfirmCancel').addEventListener('click', () => resolveConfirm(false));
+  $('btnConfirmOk').addEventListener('click', () => resolveConfirm(true));
+  $('modalConfirm').addEventListener('click', e => {
+    if (e.target === e.currentTarget) resolveConfirm(false);
+  });
+
+  // Library search & filters
+  $('searchInput').addEventListener('input', e => {
+    state.search = e.target.value;
+    $('btnClearSearch').classList.toggle('hidden', !state.search);
+    renderLibrary();
+  });
+
+  $('btnClearSearch').addEventListener('click', () => {
+    state.search = '';
+    $('searchInput').value = '';
+    $('btnClearSearch').classList.add('hidden');
+    renderLibrary();
+  });
+
+  $('btnFilterFav').addEventListener('click', e => {
+    if (!isSignedIn()) {
+      promptSignIn('Sign in to filter Favorites');
+      return;
+    }
+    state.onlyFav = !state.onlyFav;
+    e.currentTarget.classList.toggle('active', state.onlyFav);
+    e.currentTarget.setAttribute('aria-pressed', String(state.onlyFav));
+    renderLibrary();
+  });
+
+  $('sortSelect').addEventListener('change', e => {
+    state.sortBy = e.target.value;
+    renderLibrary();
+  });
+
+  $('tagFilterRow').addEventListener('click', e => {
+    const btn = e.target.closest('[data-tag]');
+    if (!btn) return;
+    state.selectedTag = btn.dataset.tag;
+    renderLibrary();
+  });
+
+  $('songList').addEventListener('click', async e => {
+    const favBtn = e.target.closest('[data-fav-id]');
+    if (favBtn) {
+      e.stopPropagation();
+      if (!isSignedIn()) {
+        promptSignIn('Sign in to save Favorites');
+        return;
+      }
+      const song = getSongById(favBtn.dataset.favId, favBtn.dataset.favSource);
+      if (song) {
+        const eff = getEffectiveSongPrefs(song);
+        await saveUserSongPrefs(song.id, { favorite: !eff.favorite });
+        renderLibrary();
+      }
+      return;
+    }
+    const card = e.target.closest('[data-song-id]');
+    if (card) {
+      const song = getSongById(card.dataset.songId, card.dataset.songSource);
+      if (song) openSong(song, false);
+    }
+  });
+
+  $('songList').addEventListener('keydown', e => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    if (e.target.closest('[data-fav-id]')) return;
+    const card = e.target.closest('[data-song-id]');
+    if (!card) return;
+    e.preventDefault();
+    const song = getSongById(card.dataset.songId, card.dataset.songSource);
+    if (song) openSong(song, false);
+  });
+
+  // Song Meta Chips -> Inline Beat (BPM) & Tuner Preset Shortcut (Tuning)
+  $('songMetaRow').addEventListener('click', e => {
+    const bpmBtn = e.target.closest('[data-open-bpm]');
+    if (bpmBtn) {
+      const bpm = Number(bpmBtn.dataset.openBpm);
+      if (!Number.isFinite(bpm)) return;
+      setMetronomeBpm(bpm);
+      if (!isMetronomeRunning()) {
+        if (isAudioScrollRunning()) stopAutoScroll();
+        startMetronome();
+      }
+      showToast(`Metronome: ${bpm} BPM`);
+      return;
+    }
+
+    const tuningBtn = e.target.closest('[data-open-tuning]');
+    if (tuningBtn) {
+      const presetKey = tuningBtn.dataset.openTuning;
+      if (!presetKey || !TUNING_PRESETS[presetKey]) return;
+      stopAutoScroll();
+      setTunerPreset(presetKey, { silent: true });
+      state.historyDepth = 0;
+      navigateToMainTab('tuner');
+      showToast(`Tuner set to ${TUNING_PRESETS[presetKey].label}`);
+    }
+  });
+
+  // Song View Inline Mini-Metronome controls
+  $('btnSongMetroToggle').addEventListener('click', () => {
+    if (!isMetronomeRunning() && isAudioScrollRunning()) {
+      stopAutoScroll();
+    }
+    toggleMetronome();
+  });
+
+  $('btnSongMetroDown').addEventListener('click', () => {
+    setMetronomeBpm(getMetronomeBpm() - 1);
+  });
+
+  $('btnSongMetroUp').addEventListener('click', () => {
+    setMetronomeBpm(getMetronomeBpm() + 1);
+  });
+
+  $('btnSongMetroFull').addEventListener('click', () => {
+    stopAutoScroll();
+    state.historyDepth = 0;
+    navigateToMainTab('metronome');
+  });
+
+  // Song performance controls
+  $('btnToggleFav').addEventListener('click', async () => {
+    const song = getActiveSong();
+    if (!song || state.sharedSong) return;
+    if (!isSignedIn()) {
+      promptSignIn('Sign in to save Favorites');
+      return;
+    }
+    const eff = getEffectiveSongPrefs(song);
+    await saveUserSongPrefs(song.id, { favorite: !eff.favorite });
+    renderSongView(song, false);
+  });
+
+  $('btnTransDown').addEventListener('click', () => {
+    const song = getActiveSong();
+    if (!song) return;
+    state.viewTranspose = state.viewTranspose <= -11 ? 0 : state.viewTranspose - 1;
+    renderSongView(song, false);
+  });
+
+  $('btnTransUp').addEventListener('click', () => {
+    const song = getActiveSong();
+    if (!song) return;
+    state.viewTranspose = state.viewTranspose >= 11 ? 0 : state.viewTranspose + 1;
+    renderSongView(song, false);
+  });
+
+  $('transposeReadout').addEventListener('click', () => {
+    const song = getActiveSong();
+    if (!song || state.viewTranspose === 0) return;
+    state.viewTranspose = 0;
+    renderSongView(song, false);
+    showToast('Transpose reset to 0');
+  });
+
+  $('capoSelect').addEventListener('change', e => {
+    const song = getActiveSong();
+    if (!song) return;
+    state.viewCapo = Number(e.target.value) || 0;
+    renderSongView(song, false);
+  });
+
+  $('fontSizeSlider').addEventListener('input', e => {
+    state.prefs.fontSize = Number(e.target.value) || 17;
+    applyFontSize();
+    savePrefs();
+  });
+
+  $('scrollSpeedSlider').addEventListener('input', e => {
+    state.viewScrollSpeed = Number(e.target.value) || 35;
+    $('scrollSpeedVal').textContent = String(state.viewScrollSpeed);
+    const song = getActiveSong();
+    if (song) updateSaveViewPrefsButton(song);
+  });
+
+  $('btnToggleChordsBar').addEventListener('click', () => {
+    const song = getActiveSong();
+    if (!song) return;
+    state.showChordsBar = !state.showChordsBar;
+    renderSongView(song, false);
+  });
+
+  // Save Prefs (Admin on Library song -> Scroll Speed becomes Library Default; Transpose/Capo remain personal)
+  $('btnSaveViewPrefs').addEventListener('click', async () => {
+    const song = getActiveSong();
+    if (!song || state.sharedSong) return;
+    if (!isSignedIn()) {
+      promptSignIn('Sign in to save your transpose, capo & speed preferences');
+      return;
+    }
+
+    if (isAdmin() && song.source === 'library') {
+      const baseSpeed = song.scrollSpeed || 35;
+      const eff = getEffectiveSongPrefs(song);
+      const speedChanged = state.viewScrollSpeed !== baseSpeed;
+      const keyOrCapoChanged = state.viewTranspose !== eff.transposeOffset || state.viewCapo !== eff.capo;
+
+      try {
+        if (speedChanged) {
+          await persistLibraryDefaultSpeed(song, state.viewScrollSpeed);
+        }
+
+        const personalPatch = {};
+        const removeKeys = [];
+
+        if (speedChanged) {
+          removeKeys.push('scrollSpeed');
+        }
+        if (keyOrCapoChanged) {
+          personalPatch.transposeOffset = state.viewTranspose;
+          personalPatch.capo = state.viewCapo;
+        }
+
+        if (Object.keys(personalPatch).length > 0 || removeKeys.length > 0) {
+          await saveUserSongPrefs(song.id, personalPatch, removeKeys);
+        }
+
+        const refreshed = getActiveSong() || song;
+        renderSongView(refreshed, false);
+
+        if (speedChanged && keyOrCapoChanged) {
+          showToast('Saved Library default speed & your key/capo');
+        } else if (speedChanged) {
+          showToast('Saved default scroll speed for Library');
+        } else {
+          showToast('Saved your personal key & capo');
+        }
+      } catch (err) {
+        console.error('Save library default speed error:', err);
+        showToast(`Could not update Library default: ${err?.message || 'Permission denied'}`);
+      }
+      return;
+    }
+
+    const saved = await saveUserSongPrefs(song.id, {
+      transposeOffset: state.viewTranspose,
+      capo: state.viewCapo,
+      scrollSpeed: state.viewScrollSpeed
+    });
+    if (saved) {
+      renderSongView(song, false);
+      showToast('Saved to your personal preferences');
+    }
+  });
+
+  // Reset to Default Song Settings (keeps Favorite intact)
+  $('btnResetViewPrefs').addEventListener('click', async () => {
+    const song = getActiveSong();
+    if (!song || state.sharedSong) return;
+
+    state.viewTranspose = song.transposeOffset || 0;
+    state.viewCapo = song.capo || 0;
+    state.viewScrollSpeed = song.scrollSpeed || 35;
+
+    if (isSignedIn() && hasSavedPersonalOverride(song.id)) {
+      await saveUserSongPrefs(song.id, {}, ['transposeOffset', 'capo', 'scrollSpeed']);
+    }
+
+    renderSongView(song, true);
+    showToast('Reset to song defaults');
+  });
+
+  // Chord tap & Double-Tap on lyrics to toggle Auto-Scroll
+  $('songBody').addEventListener('click', e => {
+    const chordTarget = e.target.closest('[data-chord]');
+    if (chordTarget) {
+      lastBodyTapTime = 0;
+      openChordModal(chordTarget.dataset.chord);
+      return;
+    }
+
+    const now = Date.now();
+    const dx = Math.abs(e.clientX - lastBodyTapX);
+    const dy = Math.abs(e.clientY - lastBodyTapY);
+
+    if (now - lastBodyTapTime < 340 && dx < 36 && dy < 36) {
+      lastBodyTapTime = 0;
+      toggleAutoScroll();
+    } else {
+      lastBodyTapTime = now;
+      lastBodyTapX = e.clientX;
+      lastBodyTapY = e.clientY;
+    }
+  });
+
+  $('songBody').addEventListener('keydown', e => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const chordTarget = e.target.closest('[data-chord]');
+    if (!chordTarget) return;
+    e.preventDefault();
+    openChordModal(chordTarget.dataset.chord);
+  });
+
+  $('chordsUsedStrip').addEventListener('click', e => {
+    const target = e.target.closest('[data-chord]');
+    if (!target) return;
+    openChordModal(target.dataset.chord);
+  });
+
+  $('chordsUsedStrip').addEventListener('keydown', e => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const target = e.target.closest('[data-chord]');
+    if (!target) return;
+    e.preventDefault();
+    openChordModal(target.dataset.chord);
+  });
+
+  // Hybrid Auto-Scroll controls & manual-scroll yield
+  $('scrollModeSelect').addEventListener('change', e => {
+    const nextMode = e.target.value;
+    if (state.scrolling || state.countdownTimer || isAudioScrollRunning()) {
+      stopAutoScroll();
+    }
+    state.scrollMode = nextMode;
+    updateScrollButton(false);
+
+    if (nextMode === 'sound') {
+      showToast('Mic Sound: scrolls while you play, pauses when silent');
+    } else if (nextMode === 'chord') {
+      showToast('Mic Chord (Beta): listens for chord changes to scroll');
+    }
+  });
+
+  $('btnScrollToggle').addEventListener('click', toggleAutoScroll);
+
+  $('btnScrollTop').addEventListener('click', () => {
+    stopAutoScroll();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+
+  const yieldAutoScroll = () => {
+    if (state.scrolling) {
+      state.scrollYieldUntil = performance.now() + 1200;
+      state.scrollCarry = 0;
+    }
+    if (isAudioScrollRunning()) {
+      notifyAudioManualScroll();
+    }
+  };
+  window.addEventListener('wheel', yieldAutoScroll, { passive: true });
+  window.addEventListener('touchmove', yieldAutoScroll, { passive: true });
+
+  // Chord modal controls
+  $('btnCloseChordModal').addEventListener('click', () => closeModal('modalChord'));
+  $('btnVoicingPrev').addEventListener('click', () => {
+    state.modalVoicingIndex--;
+    renderChordModalVoicing();
+  });
+  $('btnVoicingNext').addEventListener('click', () => {
+    state.modalVoicingIndex++;
+    renderChordModalVoicing();
+  });
+
+  // Editor controls
+  $('edKey').addEventListener('change', () => {
+    const chords = getChordsForKey($('edKey').value || 'G');
+    if (chords.length) {
+      state.tapActiveChord = chords[0];
+      $('tapActiveChordDisplay').textContent = state.tapActiveChord;
+    }
+    renderQuickChordChips();
+    if (state.editorMode === 'tap') renderTapEditor();
+  });
+
+  $('edContent').addEventListener('input', () => {
+    clearTimeout(quickChipsTimer);
+    quickChipsTimer = setTimeout(() => {
+      if (state.view === 'editor') renderQuickChordChips();
+    }, 250);
+  });
+
+  $('quickChordChips').addEventListener('click', e => {
+    const chordBtn = e.target.closest('[data-chord-chip]');
+    if (chordBtn) {
+      const chord = chordBtn.dataset.chordChip;
+      if (state.editorMode === 'tap') {
+        state.tapActiveChord = chord;
+        $('tapActiveChordDisplay').textContent = chord;
+        renderQuickChordChips();
+        renderTapEditor();
+      } else {
+        if (state.editorMode !== 'text') setEditorMode('text');
+        insertAtCursor($('edContent'), `[${chord}]`);
+      }
+      return;
+    }
+
+    const insertBtn = e.target.closest('[data-insert]');
+    if (insertBtn) {
+      if (state.editorMode !== 'text') setEditorMode('text');
+      insertAtCursor($('edContent'), insertBtn.dataset.insert);
+    }
+  });
+
+  $('btnToggleTapMode').addEventListener('click', () => {
+    setEditorMode(state.editorMode === 'tap' ? 'text' : 'tap');
+  });
+
+  $('btnTogglePreview').addEventListener('click', () => {
+    setEditorMode(state.editorMode === 'preview' ? 'text' : 'preview');
+  });
+
+  $('btnTapGranularity').addEventListener('click', () => {
+    state.tapGranularity = state.tapGranularity === 'word' ? 'syllable' : 'word';
+    renderTapEditor();
+  });
+
+  const applyCustomTapChord = () => {
+    const val = $('tapCustomChordInput').value.trim().replace(/[\[\]]/g, '');
+    if (!val) return;
+    state.tapActiveChord = val;
+    $('tapActiveChordDisplay').textContent = val;
+    $('tapCustomChordInput').value = '';
+    renderQuickChordChips();
+    renderTapEditor();
+  };
+  $('btnUseCustomChord').addEventListener('click', applyCustomTapChord);
+  $('tapCustomChordInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      applyCustomTapChord();
+    }
+  });
+
+  $('tapEditorLines').addEventListener('click', e => {
+    const removeBtn = e.target.closest('[data-tap-remove]');
+    if (removeBtn) {
+      const [lineIdx, tokIdx] = removeBtn.dataset.tapRemove.split(':').map(Number);
+      updateTapLine(lineIdx, tokens => {
+        if (tokens[tokIdx]) tokens[tokIdx].chord = '';
+      });
+      return;
+    }
+
+    const placeBtn = e.target.closest('[data-tap-place]');
+    if (placeBtn) {
+      const [lineIdx, tokIdx] = placeBtn.dataset.tapPlace.split(':').map(Number);
+      updateTapLine(lineIdx, tokens => {
+        if (tokens[tokIdx]) {
+          tokens[tokIdx].chord = tokens[tokIdx].chord === state.tapActiveChord ? '' : state.tapActiveChord;
+        }
+      });
+      return;
+    }
+
+    const appendBtn = e.target.closest('[data-tap-append]');
+    if (appendBtn) {
+      const lineIdx = Number(appendBtn.dataset.tapAppend);
+      updateTapLine(lineIdx, tokens => {
+        if (tokens.length && !tokens[tokens.length - 1].isSpace) {
+          tokens.push({ chord: '', text: ' ', isSpace: true });
+        }
+        tokens.push({ chord: state.tapActiveChord, text: '' });
+      });
+    }
+  });
+
+  // Visual Tab Builder Modal controls
+  $('btnOpenTabBuilder').addEventListener('click', openTabBuilderModal);
+  $('btnCloseTabBuilder').addEventListener('click', () => closeModal('modalTabBuilder'));
+  $('btnCancelTabBuilder').addEventListener('click', () => closeModal('modalTabBuilder'));
+  $('btnTabStackMode').addEventListener('click', () => {
+    state.tabStackMode = !state.tabStackMode;
+    updateTabStackButtonUI();
+  });
+  $('btnTabAddCols').addEventListener('click', () => resizeTabBuilderCols(4));
+  $('btnTabRemoveCols').addEventListener('click', () => resizeTabBuilderCols(-4));
+  $('btnTabClearAll').addEventListener('click', () => {
+    initTabBuilderGrid(state.tabCols);
+    renderTabBuilderGrid();
+  });
+
+  $('tabBuilderGrid').addEventListener('click', e => {
+    const cell = e.target.closest('[data-cell]');
+    if (!cell) return;
+    const [r, c] = cell.dataset.cell.split(':').map(Number);
+    state.tabSelRow = r;
+    state.tabSelCol = c;
+    renderTabBuilderGrid();
+  });
+
+  $('tabFretKeypad').addEventListener('click', e => {
+    const btn = e.target.closest('[data-fret]');
+    if (!btn) return;
+    applyTabFret(btn.dataset.fret);
+  });
+
+  $('tabTechKeypad').addEventListener('click', e => {
+    const techBtn = e.target.closest('[data-tech]');
+    if (techBtn) {
+      applyTabTech(techBtn.dataset.tech);
+      return;
+    }
+    const actionBtn = e.target.closest('[data-action]');
+    if (!actionBtn) return;
+    const action = actionBtn.dataset.action;
+    if (action === 'clear') {
+      state.tabGrid[state.tabSelRow][state.tabSelCol] = '';
+      renderTabBuilderGrid();
+    } else if (action === 'prev') {
+      if (state.tabSelCol > 0) state.tabSelCol--;
+      renderTabBuilderGrid();
+    } else if (action === 'next') {
+      if (state.tabSelCol < state.tabCols - 1) state.tabSelCol++;
+      renderTabBuilderGrid();
+    }
+  });
+
+  $('btnInsertTabBuilder').addEventListener('click', () => {
+    const tabText = formatTabBuilderOutput();
+    const ed = $('edContent');
+    if (state.editorMode !== 'text') {
+      ed.value = ed.value.trim() ? `${ed.value.trim()}\n\n${tabText}` : tabText;
+      if (state.editorMode === 'tap') renderTapEditor();
+      else if (state.editorMode === 'preview') setEditorMode('preview');
+    } else {
+      const prefix = ed.value && !ed.value.slice(0, ed.selectionStart).endsWith('\n') ? '\n' : '';
+      insertAtCursor(ed, prefix + tabText);
+    }
+    closeModal('modalTabBuilder');
+    showToast('Tab inserted');
+  });
+
+  $('btnOpenPaste').addEventListener('click', () => {
+    $('pasteRawInput').value = '';
+    openModal('modalPaste');
+  });
+
+  $('btnClosePasteModal').addEventListener('click', () => closeModal('modalPaste'));
+  $('btnCancelPaste').addEventListener('click', () => closeModal('modalPaste'));
+  $('btnApplyPaste').addEventListener('click', () => {
+    const converted = convertChordsOverLyrics($('pasteRawInput').value);
+    const ed = $('edContent');
+    ed.value = ed.value.trim() ? `${ed.value.trim()}\n\n${converted}` : converted;
+    renderQuickChordChips();
+    if (state.editorMode === 'tap') renderTapEditor();
+    else if (state.editorMode === 'preview') setEditorMode('preview');
+    closeModal('modalPaste');
+    showToast('Converted to ChordPro');
+  });
+
+  $('btnCancelEdit').addEventListener('click', goBack);
+
+  $('btnDeleteSong').addEventListener('click', async () => {
+    if (!state.editingSongId) return;
+    const origin = state.editingOriginSource || 'personal';
+    const song = getSongById(state.editingSongId, origin);
+    const ok = await showConfirm({
+      title: 'Delete Song',
+      message: `Delete "${song ? song.title : 'this song'}" permanently from ${origin === 'library' ? 'Library' : 'My Songs'}? This cannot be undone.`,
+      okText: 'Delete',
+      danger: true,
+      skipHistoryOnOk: true
+    });
+    if (!ok) return;
+
+    try {
+      await removeSong(state.editingSongId, origin);
+      state.editingSongId = null;
+      state.editingOriginSource = null;
+      state.currentSongId = null;
+      state.currentSongSource = null;
+      state.directLibrarySong = null;
+      state.editorSnapshot = '';
+      showToast('Song deleted');
+
+      // Pop confirm modal entry + all view stack entries atomically
+      const steps = state.historyDepth + 1;
+      state.historyDepth = 0;
+      state.forceLibraryOnPop = true;
+      history.go(-steps);
+    } catch (err) {
+      console.error('Delete song error:', err);
+      // Pop deferred confirm modal history entry cleanly on error
+      state.ignoreNextPop = true;
+      history.back();
+      showToast(`Delete failed: ${err?.code || err?.message || 'Permission denied'}`);
+    }
+  });
+
+  $('songForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    if (!isSignedIn()) {
+      promptSignIn('Sign in to save songs');
+      return;
+    }
+
+    const title = $('edTitle').value.trim();
+    if (!title) {
+      showToast('Please enter a song title');
+      $('edTitle').focus();
+      return;
+    }
+
+    const origin = state.editingOriginSource;
+    const existing = state.editingSongId ? getSongById(state.editingSongId, origin) : null;
+    const targetDest = existing ? (origin === 'library' && isAdmin() ? 'library' : 'personal') : 'personal';
+
+    const tags = $('edTags').value
+      .split(',')
+      .map(t => t.trim())
+      .filter(Boolean);
+
+    const nextKey = $('edKey').value;
+    const nextCapo = Math.max(0, Math.min(11, Number($('edCapo').value) || 0));
+    const keyChanged = Boolean(existing && normalizeEditorKey(existing.key) !== nextKey);
+    const capoChanged = Boolean(existing && (Number(existing.capo) || 0) !== nextCapo);
+
+    const payload = normalizeSong({
+      ...(existing || {}),
+      id: existing ? existing.id : generateId(),
+      source: targetDest,
+      title,
+      artist: $('edArtist').value.trim(),
+      key: nextKey,
+      transposeOffset: keyChanged ? 0 : (existing ? existing.transposeOffset : 0),
+      capo: nextCapo,
+      bpm: $('edBpm').value ? Number($('edBpm').value) : null,
+      tuning: $('edTuning').value || 'Standard',
+      strumming: $('edStrumming').value.trim(),
+      tags,
+      notes: $('edNotes').value.trim(),
+      content: $('edContent').value
+    }, targetDest);
+
+    try {
+      const saved = await persistSong(payload, targetDest);
+      if (!saved) return;
+
+      if ((keyChanged || capoChanged) && state.songPrefs[saved.id]) {
+        const removeKeys = [];
+        if (keyChanged) removeKeys.push('transposeOffset');
+        if (capoChanged) removeKeys.push('capo');
+        await saveUserSongPrefs(saved.id, {}, removeKeys);
+      }
+
+      state.editorSnapshot = '';
+      state.activeSource = targetDest;
+      showToast(existing ? 'Song updated' : 'Added to My Songs');
+
+      if (existing && state.historyDepth > 0) {
+        state.openSongAfterPop = saved;
+        history.back();
+      } else {
+        history.replaceState({ view: 'song', songId: saved.id, source: targetDest }, '');
+        openSong(saved, false, { pushHistory: false });
+      }
+    } catch (err) {
+      console.error('Save song error:', err);
+      showToast(`Could not save: ${err?.code || err?.message || 'Permission denied'}`);
+    }
+  });
+
+  // Share modal controls
+  $('btnCloseShareModal').addEventListener('click', () => closeModal('modalShare'));
+
+  $('shareToggle').addEventListener('change', async e => {
+    const song = getActiveSong();
+    if (!song || song.source === 'library' || state.sharedSong) return;
+    const saved = await persistSong({ ...song, isPublic: e.target.checked }, 'personal');
+    if (!saved) return;
+    updateShareLinkUI(saved);
+    showToast(saved.isPublic ? 'Public link enabled' : 'Public link disabled');
+  });
+
+  $('btnCopyShare').addEventListener('click', async () => {
+    const url = $('shareUrlInput').value;
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast('Share link copied');
+    } catch {
+      $('shareUrlInput').select();
+      document.execCommand('copy');
+      showToast('Share link copied');
+    }
+  });
+
+  $('btnNativeShare').addEventListener('click', async () => {
+    const song = getActiveSong();
+    const url = $('shareUrlInput').value;
+    if (!navigator.share || !song || !url) return;
+    try {
+      await navigator.share({ title: `${song.title} — Delights Chords`, url });
+    } catch {}
+  });
+
+  // Settings & Auth controls
+  $('btnCloseSettings').addEventListener('click', () => closeModal('modalSettings'));
+
+  $('emailAuthForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    if (!state.fbReady) {
+      setAuthStatus('Firebase is not connected yet. Check your internet connection.');
+      return;
+    }
+    const email = $('authEmail').value.trim();
+    const password = $('authPassword').value;
+    if (!email || password.length < 6) {
+      setAuthStatus('Enter a valid email and password (at least 6 characters).');
+      return;
+    }
+    try {
+      setAuthStatus('');
+      await state.fb.authMod.signInWithEmailAndPassword(state.auth, email, password);
+      clearAuthInputs();
+      showToast('Signed in');
+      closeModal('modalSettings');
+    } catch (err) {
+      setAuthStatus(`Sign in failed: ${err.code || err.message}`);
+    }
+  });
+
+  $('btnEmailSignUp').addEventListener('click', async () => {
+    if (!state.fbReady) {
+      setAuthStatus('Firebase is not connected yet. Check your internet connection.');
+      return;
+    }
+    const email = $('authEmail').value.trim();
+    const password = $('authPassword').value;
+    if (!email || password.length < 6) {
+      setAuthStatus('Enter a valid email and password (at least 6 characters).');
+      return;
+    }
+    try {
+      setAuthStatus('');
+      await state.fb.authMod.createUserWithEmailAndPassword(state.auth, email, password);
+      clearAuthInputs();
+      showToast('Account created');
+      closeModal('modalSettings');
+    } catch (err) {
+      setAuthStatus(`Sign up failed: ${err.code || err.message}`);
+    }
+  });
+
+  $('btnSignOut').addEventListener('click', async () => {
+    const pendingCount = state.dirtyIds.size + state.deletedIds.size + state.dirtyPrefIds.size;
+    if (pendingCount > 0) {
+      const ok = await showConfirm({
+        title: 'Unsynced Offline Changes',
+        message: `You have ${pendingCount} unsynced change${pendingCount === 1 ? '' : 's'} that have not been uploaded yet. Signing out now will permanently discard them. Continue?`,
+        okText: 'Sign Out Anyway',
+        danger: true
+      });
+      if (!ok) return;
+    }
+
+    window.google?.accounts?.id?.disableAutoSelect?.();
+    clearAuthInputs();
+    clearLocalUserCache();
+    state.offlineUser = null;
+
+    if (state.fbReady && state.user) {
+      await state.fb.authMod.signOut(state.auth);
+    } else {
+      state.wasSignedIn = false;
+      state.onlyFav = false;
+      $('btnFilterFav').classList.remove('active');
+      $('btnFilterFav').setAttribute('aria-pressed', 'false');
+      updateAuthUI();
+      updateSyncPill();
+      if (state.view === 'library') renderLibrary();
+      else updateBottomNavUI();
+    }
+    showToast('Signed out');
+  });
+
+  $('prefShowChordsBar').addEventListener('change', e => {
+    state.prefs.showChordsBar = e.target.checked;
+    savePrefs();
+  });
+
+  $('prefCountdown').addEventListener('change', e => {
+    state.prefs.countdown = e.target.checked;
+    savePrefs();
+  });
+
+  $('prefCapoTranspose').addEventListener('change', e => {
+    state.prefs.capoTranspose = e.target.checked;
+    savePrefs();
+    if (state.view === 'song') {
+      const active = getActiveSong();
+      if (active) renderSongView(active, false);
+    }
+  });
+
+  // Personal Backup
+  $('btnExportJson').addEventListener('click', () => exportBackupJson('personal'));
+  $('btnRestoreJson').addEventListener('click', () => {
+    if (!isSignedIn()) {
+      promptSignIn('Sign in to restore a backup');
+      return;
+    }
+    $('restoreFileInput').click();
+  });
+  $('restoreFileInput').addEventListener('change', e => {
+    const file = e.target.files?.[0];
+    if (file) handleRestoreFile(file, 'personal');
+    e.target.value = '';
+  });
+
+  // Admin Library Backup
+  $('btnExportLibrary').addEventListener('click', () => exportBackupJson('library'));
+  $('btnRestoreLibrary').addEventListener('click', () => $('restoreLibraryFileInput').click());
+  $('restoreLibraryFileInput').addEventListener('change', e => {
+    const file = e.target.files?.[0];
+    if (file) handleRestoreFile(file, 'library');
+    e.target.value = '';
+  });
+
+  for (const id of ['modalChord', 'modalPaste', 'modalShare', 'modalSettings', 'modalTabBuilder']) {
+    $(id).addEventListener('click', e => {
+      if (e.target === e.currentTarget) closeModal(id);
+    });
+  }
+
+  // Keyboard shortcuts
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      if (closeTopModal()) e.preventDefault();
+      return;
+    }
+
+    const tag = document.activeElement?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+    if (state.modalStack[state.modalStack.length - 1] === 'modalChord') {
+      if (e.key === 'ArrowLeft' && !$('btnVoicingPrev').disabled) {
+        e.preventDefault();
+        state.modalVoicingIndex--;
+        renderChordModalVoicing();
+      } else if (e.key === 'ArrowRight' && !$('btnVoicingNext').disabled) {
+        e.preventDefault();
+        state.modalVoicingIndex++;
+        renderChordModalVoicing();
+      }
+      return;
+    }
+
+    if (e.code === 'Space' && state.view === 'song' && !anyModalOpen()) {
+      e.preventDefault();
+      toggleAutoScroll();
+    }
+  });
+
+  // Browser / Android Back navigation (Modal-first + Clean view stack)
+  window.addEventListener('popstate', async e => {
+    if (state.ignoreNextPop) {
+      state.ignoreNextPop = false;
+      return;
+    }
+
+    if (state.modalStack.length > 0) {
+      closeTopModal({ fromPop: true });
+      return;
+    }
+
+    if (state.forceLibraryOnPop) {
+      state.forceLibraryOnPop = false;
+      closeAllModals({ fromPop: true });
+      state.sharedSong = null;
+      history.replaceState({ view: 'library', source: state.activeSource }, '', window.location.pathname);
+      setView('library');
+      return;
+    }
+
+    if (state.historyDepth > 0) state.historyDepth--;
+
+    if (state.openSongAfterPop) {
+      const saved = state.openSongAfterPop;
+      state.openSongAfterPop = null;
+      closeAllModals({ fromPop: true });
+      openSong(saved, false, { pushHistory: false });
+      return;
+    }
+
+    if (state.view === 'editor' && isEditorDirty()) {
+      pushViewHistory('editor', { editingSongId: state.editingSongId, source: state.editingOriginSource });
+      const ok = await showConfirm({
+        title: 'Discard Changes?',
+        message: 'You have unsaved edits in this song. Leave without saving?',
+        okText: 'Discard',
+        danger: true,
+        skipHistoryOnOk: true
+      });
+      if (!ok) return;
+      state.editorSnapshot = '';
+      history.go(-2);
+      return;
+    }
+
+    closeAllModals({ fromPop: true });
+
+    const target = e.state?.view || 'library';
+    if (target === 'song' && e.state?.songId) {
+      const song = getSongById(e.state.songId, e.state.source || null);
+      if (song) {
+        openSong(song, false, { pushHistory: false });
+        return;
+      }
+    } else if (target === 'editor' && isSignedIn()) {
+      const song = e.state?.editingSongId ? getSongById(e.state.editingSongId, e.state.source || null) : null;
+      openEditor(song, { pushHistory: false });
+      return;
+    } else if (target === 'tuner' || target === 'metronome') {
+      state.sharedSong = null;
+      setView(target);
+      return;
+    }
+
+    if (e.state?.source === 'personal' || e.state?.source === 'library') {
+      state.activeSource = e.state.source;
+    }
+    state.sharedSong = null;
+    setView('library');
+  });
+
+  window.addEventListener('beforeunload', e => {
+    if (isEditorDirty()) {
+      e.preventDefault();
+      e.returnValue = '';
+    }
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      if (state.wakeLockHolders.size > 0) syncWakeLock();
+      if (navigator.onLine) state.swRegistration?.update?.().catch(() => {});
+    }
+  });
+
+  window.addEventListener('online', async () => {
+    updateSyncPill();
+    state.swRegistration?.update?.().catch(() => {});
+
+    if (!isFullDatabaseLoaded()) {
+      loadChordDatabase().then(loaded => {
+        if (loaded && state.view === 'song') {
+          const active = getActiveSong();
+          if (active) renderSongView(active, false);
+        }
+      });
+    }
+
+    if (!state.fbReady && isFirebaseConfigured()) {
+      await initFirebase();
+    } else if (state.fbReady && state.user) {
+      await flushPendingCloudSync();
+    }
+  });
+
+  window.addEventListener('offline', updateSyncPill);
+}
+
+// ============================================================
+// 15. SERVICE WORKER & BOOTSTRAP
+// ============================================================
+function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  let reloading = false;
+
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloading) return;
+    if (isEditorDirty()) {
+      showToast('App updated — save and reload for latest version');
+      return;
+    }
+    reloading = true;
+    window.location.reload();
+  });
+
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(reg => {
+    state.swRegistration = reg;
+    reg.update().catch(() => {});
+  }).catch(err => console.warn('SW registration skipped:', err));
+}
+
+async function init() {
+  $('appVersionText').textContent = APP_VERSION;
+
+  const initialParams = new URLSearchParams(window.location.search);
+  const hasInitialLink = Boolean(
+    initialParams.get('lib') || (initialParams.get('u') && initialParams.get('s'))
+  );
+  state.loadingSharedLink = hasInitialLink;
+
+  loadLocalData();
+  renderTabFretKeypad();
+  initTabBuilderGrid(16);
+  updateTabStackButtonUI();
+
+  initTuner({
+    onToast: showToast,
+    onWakeLockChange: active => {
+      if (active) stopMetronome();
+      setWakeLockHolder('tuner', active);
+    }
+  });
+
+  initMetronome({
+    onWakeLockChange: active => {
+      if (active) {
+        if (isTunerRunning()) stopTuner();
+        if (isAudioScrollRunning()) stopAutoScroll();
+      }
+      setWakeLockHolder('metronome', active);
+    },
+    onStateChange: syncSongMiniMetroUI,
+    onBeat: flashSongMiniMetroDot
+  });
+
+  bindEvents();
+  registerServiceWorker();
+
+  if (!hasInitialLink) {
+    history.replaceState({ view: 'library', source: 'library' }, '');
+  }
+  setView('library', { preserveQuery: hasInitialLink });
+
+  loadChordDatabase().then(loaded => {
+    if (loaded && state.view === 'song') {
+      const active = getActiveSong();
+      if (active) renderSongView(active, false);
+    }
+  });
+
+  await initFirebase();
+
+  if (hasInitialLink) {
+    const opened = await loadSharedSongFromUrl(initialParams);
+    state.loadingSharedLink = false;
+    if (!opened) {
+      clearUrlQueryIfPresent();
+      renderLibrary();
+    }
+  }
+}
+
+init();

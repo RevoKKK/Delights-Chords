@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0d1117">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Delights Chords">
+  <title>Delights Chords</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/png" sizes="32x32" href="./Assets/favicon-32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="./Assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="./styles.css">
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+<body>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <!-- Top Header -->
+  <header id="appHeader" class="app-header">
+    <div class="header-left">
+      <button id="btnBack" class="icon-btn hidden" aria-label="Back">←</button>
+      <div class="brand-wrap">
+        <span id="brandIcon" class="brand-icon" aria-hidden="true">
+          <img src="./Assets/icon-192.png" alt="" width="28" height="28">
+        </span>
+        <span id="headerTitle" class="header-title">Delights Chords</span>
+        <span id="adminBadge" class="badge-admin hidden">Admin</span>
+        <span id="sharedBadge" class="badge-shared hidden">Shared View</span>
+      </div>
+    </div>
+    <div class="header-actions">
+      <button id="btnCopyToLibrary" class="btn btn-teal btn-sm hidden" title="Copy song to public Library">Copy to Library</button>
+      <button id="btnEditSong" class="btn btn-ghost btn-sm hidden">Edit</button>
+      <button id="btnShareSong" class="btn btn-ghost btn-sm hidden">Share</button>
+      <button id="btnSaveSharedCopy" class="btn btn-primary btn-sm hidden">Save Copy</button>
+      <button id="btnSettings" class="icon-btn" aria-label="Settings" title="Settings">⚙</button>
+    </div>
+  </header>
+
+  <main class="app-main">
+    <!-- VIEW 1: LIBRARY & MY SONGS -->
+    <section id="viewLibrary" class="view">
+      <!-- My Songs Action Bar (shown only on My Songs tab) -->
+      <div id="mySongsActionBar" class="my-songs-bar hidden">
+        <div class="my-songs-bar-info">
+          <span class="my-songs-bar-title">My Songs</span>
+          <span id="mySongsBarHint" class="my-songs-bar-hint">Private to your account</span>
+        </div>
+        <button type="button" id="btnAddSong" class="btn btn-primary btn-sm">+ Song</button>
+      </div>
+
+      <div class="library-controls">
+        <div class="search-box">
+          <input id="searchInput" type="search" placeholder="Search title, artist, or lyrics..." autocomplete="off">
+          <button id="btnClearSearch" class="clear-btn hidden" aria-label="Clear search">✕</button>
+        </div>
+        <div class="filter-bar">
+          <button id="btnFilterFav" class="chip-btn" aria-pressed="false">★ Favorites</button>
+          <select id="sortSelect" class="compact-select" aria-label="Sort songs">
+            <option value="updated">Recent</option>
+            <option value="title">Title A–Z</option>
+            <option value="artist">Artist A–Z</option>
+          </select>
+          <span id="syncStatusPill" class="sync-pill">Connecting…</span>
+        </div>
+        <div id="tagFilterRow" class="tag-filter-row hidden"></div>
+      </div>
+
+      <div id="songCount" class="song-count"></div>
+      <div id="songList" class="song-list"></div>
+
+      <div id="emptyLibrary" class="empty-state hidden">
+        <div class="empty-icon">♫</div>
+        <h2 id="emptyTitle">No songs yet</h2>
+        <p id="emptyDesc">Songs added to the library will appear here.</p>
+        <div class="empty-actions">
+          <button type="button" id="btnEmptyAdd" class="btn btn-primary hidden">+ Song</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 2: SONG PERFORMANCE -->
+    <section id="viewSong" class="view hidden">
+      <div class="song-hero">
+        <div class="song-hero-top">
+          <div>
+            <h1 id="songTitleDisplay" class="song-title"></h1>
+            <div id="songArtistDisplay" class="song-artist"></div>
+          </div>
+          <button id="btnToggleFav" class="icon-btn fav-btn" aria-label="Toggle favorite">☆</button>
+        </div>
+        <div id="songMetaRow" class="meta-row"></div>
+        <div id="songNotesDisplay" class="song-notes hidden"></div>
+      </div>
+
+      <!-- Performance Toolbar -->
+      <div class="perf-toolbar">
+        <div class="perf-toolbar-row">
+          <div class="perf-controls-main">
+            <div class="tool-group">
+              <span class="tool-label">Transpose</span>
+              <button id="btnTransDown" class="tool-btn" aria-label="Transpose down">−</button>
+              <button type="button" id="transposeReadout" class="tool-val tool-val-btn" title="Tap to reset transpose" aria-label="Reset transpose to 0">0</button>
+              <button id="btnTransUp" class="tool-btn" aria-label="Transpose up">+</button>
+            </div>
+
+            <div class="tool-group">
+              <label for="capoSelect" class="tool-label">Capo</label>
+              <select id="capoSelect" class="compact-select">
+                <option value="0">None</option>
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4">4</option>
+                <option value="5">5</option>
+                <option value="6">6</option>
+                <option value="7">7</option>
+                <option value="8">8</option>
+                <option value="9">9</option>
+                <option value="10">10</option>
+                <option value="11">11</option>
+              </select>
+            </div>
+
+            <button id="btnToggleChordsBar" class="tool-btn" title="Toggle chords strip">Chords</button>
+          </div>
+
+          <div class="perf-pref-actions">
+            <button type="button" id="btnResetViewPrefs" class="btn btn-ghost btn-xs hidden" title="Reset to default song settings">Reset</button>
+            <button type="button" id="btnSaveViewPrefs" class="btn btn-primary btn-xs hidden" title="Save preferences for this song">Save Prefs</button>
+          </div>
+        </div>
+
+        <div class="perf-sliders-row">
+          <div class="tool-slider-group">
+            <label for="fontSizeSlider" class="tool-label">Text</label>
+            <input id="fontSizeSlider" type="range" min="12" max="28" value="17" aria-label="Text size">
+            <span id="fontSizeVal" class="tool-slider-val">17px</span>
+          </div>
+
+          <div class="tool-slider-group">
+            <label for="scrollSpeedSlider" class="tool-label">Speed</label>
+            <input id="scrollSpeedSlider" type="range" min="1" max="100" value="35" aria-label="Scroll speed">
+            <span id="scrollSpeedVal" class="tool-slider-val">35</span>
+          </div>
+        </div>
+
+        <!-- Inline Mini-Metronome -->
+        <div id="songMiniMetro" class="mini-metro-row">
+          <div class="mini-metro-left">
+            <span id="songMetroDot" class="mini-metro-dot" aria-hidden="true"></span>
+            <span class="tool-label">Beat</span>
+            <button type="button" id="btnSongMetroToggle" class="tool-btn mini-metro-play" aria-label="Start or stop metronome">▶ Start</button>
+          </div>
+          <div class="mini-metro-right">
+            <button type="button" id="btnSongMetroDown" class="tool-btn" aria-label="Decrease tempo">−</button>
+            <span id="songMetroBpmVal" class="mini-metro-bpm">100</span>
+            <button type="button" id="btnSongMetroUp" class="tool-btn" aria-label="Increase tempo">+</button>
+            <button type="button" id="btnSongMetroFull" class="btn btn-ghost btn-xs" title="Open full Metronome">Full ›</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Chords Used Strip -->
+      <div id="chordsUsedStrip" class="chords-strip hidden"></div>
+
+      <!-- Rendered Sheet -->
+      <article id="songBody" class="song-body"></article>
+
+      <!-- Compact Floating Auto-Scroll Dock -->
+      <div id="scrollDock" class="scroll-dock">
+        <select id="scrollModeSelect" class="compact-select scroll-mode-select" aria-label="Scroll mode" title="Auto-scroll mode">
+          <option value="auto">Auto</option>
+          <option value="sound">Mic Sound</option>
+          <option value="chord">Mic Chord</option>
+        </select>
+        <button id="btnScrollToggle" class="btn btn-primary btn-sm scroll-play-btn">▶ Scroll</button>
+        <span id="audioScrollStatus" class="audio-pill hidden" title="Microphone listener status">🎤</span>
+        <span id="scrollCountdown" class="countdown-badge hidden">3</span>
+        <span id="wakeLockBadge" class="wake-badge hidden" title="Screen Wake Lock active">☀</span>
+        <button id="btnScrollTop" class="icon-btn btn-xs" aria-label="Scroll to top" title="Top">↑</button>
+      </div>
+    </section>
+
+    <!-- VIEW 3: SONG EDITOR -->
+    <section id="viewEditor" class="view hidden">
+      <form id="songForm" class="editor-form">
+        <div class="form-grid-2">
+          <label class="field">
+            <span>Song Title *</span>
+            <input id="edTitle" type="text" required placeholder="e.g. Hotel California">
+          </label>
+          <label class="field">
+            <span>Artist</span>
+            <input id="edArtist" type="text" placeholder="e.g. Eagles">
+          </label>
+        </div>
+
+        <div class="form-grid-3">
+          <label class="field">
+            <span>Key</span>
+            <select id="edKey">
+              <optgroup label="Major Keys">
+                <option value="C">C</option>
+                <option value="C#">C#</option>
+                <option value="Db">Db</option>
+                <option value="D">D</option>
+                <option value="Eb">Eb</option>
+                <option value="E">E</option>
+                <option value="F">F</option>
+                <option value="F#">F#</option>
+                <option value="Gb">Gb</option>
+                <option value="G" selected>G</option>
+                <option value="Ab">Ab</option>
+                <option value="A">A</option>
+                <option value="Bb">Bb</option>
+                <option value="B">B</option>
+              </optgroup>
+              <optgroup label="Minor Keys">
+                <option value="Am">Am</option>
+                <option value="Bbm">Bbm</option>
+                <option value="Bm">Bm</option>
+                <option value="Cm">Cm</option>
+                <option value="C#m">C#m</option>
+                <option value="Dm">Dm</option>
+                <option value="Ebm">Ebm</option>
+                <option value="Em">Em</option>
+                <option value="Fm">Fm</option>
+                <option value="F#m">F#m</option>
+                <option value="Gm">Gm</option>
+                <option value="G#m">G#m</option>
+                <option value="Abm">Abm</option>
+              </optgroup>
+            </select>
+          </label>
+          <label class="field">
+            <span>Capo</span>
+            <input id="edCapo" type="number" min="0" max="11" value="0">
+          </label>
+          <label class="field">
+            <span>BPM</span>
+            <input id="edBpm" type="number" min="30" max="300" placeholder="e.g. 92">
+          </label>
+        </div>
+
+        <div class="form-grid-3">
+          <label class="field">
+            <span>Tuning</span>
+            <select id="edTuning">
+              <option value="Standard" selected>Standard (E A D G B e)</option>
+              <option value="Drop D">Drop D (D A D G B e)</option>
+              <option value="Half-Step Down (Eb)">Half-Step Down (Eb)</option>
+              <option value="Full-Step Down (D)">Full-Step Down (D)</option>
+              <option value="Open G">Open G (D G D G B d)</option>
+              <option value="DADGAD">DADGAD</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Strumming</span>
+            <input id="edStrumming" type="text" placeholder="D - DU - UDU">
+          </label>
+          <label class="field">
+            <span>Tags (comma separated)</span>
+            <input id="edTags" type="text" placeholder="Acoustic, Burmese, Ballad">
+          </label>
+        </div>
+
+        <label class="field">
+          <span>Personal Notes</span>
+          <input id="edNotes" type="text" placeholder="e.g. Fingerpick verse 1, palm mute bridge">
+        </label>
+
+        <div class="editor-toolbar">
+          <div class="editor-toolbar-top">
+            <span class="tool-label">Lyrics, Chords <code>[G]</code> & Tabs</span>
+            <div class="editor-toolbar-btns">
+              <button type="button" id="btnToggleTapMode" class="btn btn-ghost btn-xs">Tap Chords</button>
+              <button type="button" id="btnOpenTabBuilder" class="btn btn-ghost btn-xs">Tab Builder</button>
+              <button type="button" id="btnOpenPaste" class="btn btn-ghost btn-xs">Paste</button>
+              <button type="button" id="btnTogglePreview" class="btn btn-ghost btn-xs">Preview</button>
+            </div>
+          </div>
+          <div id="quickChordChips" class="quick-chips"></div>
+        </div>
+
+        <textarea id="edContent" class="editor-textarea" rows="14" placeholder="{Intro}&#10;Tap 'Tab Builder' above to create guitar tabs without typing dashes&#10;&#10;{Verse 1}&#10;[G]Write lyrics first, then use 'Tap Chords' on mobile&#10;[C]to tap words and place [D]chords easily"></textarea>
+
+        <!-- Tap-to-Place Chord Mode -->
+        <div id="edTapEditor" class="tap-editor-wrap hidden">
+          <div class="tap-mode-bar">
+            <span class="tool-label">Selected: <strong id="tapActiveChordDisplay">G</strong></span>
+            <input id="tapCustomChordInput" class="tap-custom-input" type="text" placeholder="Custom (F#m7)">
+            <button type="button" id="btnUseCustomChord" class="btn btn-ghost btn-xs">Use</button>
+            <button type="button" id="btnTapGranularity" class="btn btn-ghost btn-xs" title="Switch between Word and Syllable tapping">Word</button>
+            <span class="tap-hint">Tap text to place chord • Tap chord pill to remove</span>
+          </div>
+          <div id="tapEditorLines" class="tap-lines"></div>
+        </div>
+
+        <div id="edPreview" class="song-body editor-preview hidden"></div>
+
+        <div class="editor-footer">
+          <button type="button" id="btnDeleteSong" class="btn btn-danger hidden">Delete</button>
+          <div class="editor-footer-right">
+            <button type="button" id="btnCancelEdit" class="btn btn-ghost">Cancel</button>
+            <button type="submit" id="btnSaveSong" class="btn btn-primary">Save Song</button>
+          </div>
+        </div>
+      </form>
+    </section>
+
+    <!-- VIEW 4: GUITAR TUNER -->
+    <section id="viewTuner" class="view hidden">
+      <div class="tool-view-card">
+        <div class="tool-view-header">
+          <div>
+            <h2 class="tool-view-title">Guitar Tuner</h2>
+            <p class="tool-view-sub">Chromatic mic tuner & reference tones</p>
+          </div>
+          <div class="tuner-header-controls">
+            <select id="tunerPresetSelect" class="compact-select" aria-label="Tuning preset">
+              <option value="standard">Standard (E A D G B e)</option>
+              <option value="dropD">Drop D (D A D G B e)</option>
+              <option value="eb">Half-Step Down (Eb)</option>
+              <option value="dStandard">Full-Step Down (D)</option>
+              <option value="openG">Open G (D G D G B d)</option>
+              <option value="dadgad">DADGAD</option>
+            </select>
+            <select id="tunerCalibSelect" class="compact-select" aria-label="A4 Calibration">
+              <option value="440" selected>440 Hz</option>
+              <option value="432">432 Hz</option>
+              <option value="442">442 Hz</option>
+              <option value="444">444 Hz</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="tuner-display">
+          <div id="tunerTargetBadge" class="tuner-target-badge">Auto Detect • A4 440 Hz</div>
+          <div class="tuner-note-wrap">
+            <span id="tunerNote" class="tuner-note">—</span>
+            <span id="tunerOctave" class="tuner-octave"></span>
+          </div>
+          <div id="tunerFreq" class="tuner-freq">0.0 Hz</div>
+          <div id="tunerStatus" class="tuner-status">Tap Start Mic to tune</div>
+
+          <div class="tuner-meter-wrap" aria-hidden="true">
+            <div class="tuner-meter-labels">
+              <span>♭ Flat</span>
+              <span id="tunerCents" class="tuner-cents">0 ¢</span>
+              <span>Sharp ♯</span>
+            </div>
+            <div class="tuner-meter-track">
+              <div class="tuner-meter-center"></div>
+              <div id="tunerNeedle" class="tuner-needle"></div>
+            </div>
+          </div>
+
+          <div class="tuner-main-actions">
+            <button type="button" id="btnTunerToggle" class="btn btn-primary">Start Mic</button>
+            <button type="button" id="btnTunerLock" class="btn btn-ghost btn-sm" aria-pressed="false" title="Lock tuner to a single string">🔓 Auto</button>
+          </div>
+        </div>
+
+        <div class="tuner-strings-section">
+          <div class="tuner-strings-head">
+            <span class="tool-label">Guitar Headstock (Tap a peg for reference tone or lock target)</span>
+          </div>
+          <div id="tunerStringsRow" class="tuner-headstock-wrap"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 5: METRONOME -->
+    <section id="viewMetronome" class="view hidden">
+      <div class="tool-view-card">
+        <div class="tool-view-header">
+          <div>
+            <h2 class="tool-view-title">Metronome</h2>
+            <p class="tool-view-sub">Precision beat & tap tempo</p>
+          </div>
+          <span id="metroTempoName" class="meta-chip accent">Moderato</span>
+        </div>
+
+        <div id="metroBeatsRow" class="metro-beats-row" aria-hidden="true"></div>
+
+        <div class="metro-bpm-display">
+          <span id="metroBpmVal" class="metro-bpm-num">100</span>
+          <span class="metro-bpm-unit">BPM</span>
+        </div>
+
+        <div class="metro-bpm-controls">
+          <button type="button" id="btnMetroMinus5" class="tool-btn" aria-label="Decrease 5 BPM">−5</button>
+          <button type="button" id="btnMetroMinus1" class="tool-btn" aria-label="Decrease 1 BPM">−</button>
+          <input id="metroBpmSlider" type="range" min="30" max="240" value="100" aria-label="Tempo BPM">
+          <button type="button" id="btnMetroPlus1" class="tool-btn" aria-label="Increase 1 BPM">+</button>
+          <button type="button" id="btnMetroPlus5" class="tool-btn" aria-label="Increase 5 BPM">+5</button>
+        </div>
+
+        <div id="metroPresets" class="metro-presets">
+          <button type="button" class="chip-btn" data-bpm="60">60</button>
+          <button type="button" class="chip-btn" data-bpm="80">80</button>
+          <button type="button" class="chip-btn" data-bpm="100">100</button>
+          <button type="button" class="chip-btn" data-bpm="120">120</button>
+          <button type="button" class="chip-btn" data-bpm="140">140</button>
+        </div>
+
+        <div class="metro-options-grid">
+          <label class="field">
+            <span>Time Signature</span>
+            <select id="metroTimeSig">
+              <option value="4" selected>4 / 4</option>
+              <option value="3">3 / 4</option>
+              <option value="6">6 / 8</option>
+              <option value="2">2 / 4</option>
+              <option value="1">1 / 4</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Subdivision</span>
+            <select id="metroSubdiv">
+              <option value="1" selected>Quarter (1x)</option>
+              <option value="2">Eighth (2x)</option>
+              <option value="3">Triplet (3x)</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="metro-extra-row">
+          <label class="toggle-row metro-accent-toggle">
+            <span>Accent Beat 1</span>
+            <input id="metroAccentToggle" type="checkbox" checked>
+          </label>
+          <div class="tool-slider-group metro-vol-group">
+            <label for="metroVolumeSlider" class="tool-label">Vol</label>
+            <input id="metroVolumeSlider" type="range" min="10" max="100" value="80" aria-label="Metronome volume">
+          </div>
+        </div>
+
+        <div class="metro-main-actions">
+          <button type="button" id="btnMetroToggle" class="btn btn-primary metro-play-btn">▶ Start</button>
+          <button type="button" id="btnMetroTap" class="btn btn-ghost">Tap Tempo</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- BOTTOM NAVIGATION BAR -->
+  <nav id="bottomNav" class="bottom-nav" aria-label="Main navigation">
+    <button type="button" id="navLibrary" class="bottom-nav-item active" data-nav="library" aria-current="page">
+      <span class="bottom-nav-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+          <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+        </svg>
+      </span>
+      <span class="bottom-nav-label">Library</span>
+      <span id="countLibrary" class="nav-badge">0</span>
+    </button>
+
+    <button type="button" id="navPersonal" class="bottom-nav-item" data-nav="personal">
+      <span class="bottom-nav-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 18V5l12-2v13"/>
+          <circle cx="6" cy="18" r="3"/>
+          <circle cx="18" cy="16" r="3"/>
+        </svg>
+      </span>
+      <span class="bottom-nav-label">My Songs</span>
+      <span id="countPersonal" class="nav-badge">0</span>
+    </button>
+
+    <button type="button" id="navTuner" class="bottom-nav-item" data-nav="tuner">
+      <span class="bottom-nav-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 2a10 10 0 0 0-7.07 17.07"/>
+          <path d="M12 2a10 10 0 0 1 7.07 17.07"/>
+          <line x1="12" y1="12" x2="16.5" y2="7.5"/>
+          <circle cx="12" cy="12" r="2"/>
+        </svg>
+      </span>
+      <span class="bottom-nav-label">Tuner</span>
+    </button>
+
+    <button type="button" id="navMetronome" class="bottom-nav-item" data-nav="metronome">
+      <span class="bottom-nav-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 20L10 4h4l4 16H6z"/>
+          <line x1="12" y1="16" x2="17" y2="7"/>
+          <circle cx="12" cy="16" r="1.5"/>
+        </svg>
+      </span>
+      <span class="bottom-nav-label">Metronome</span>
+    </button>
+  </nav>
+
+  <!-- MODAL 1: CHORD DIAGRAM -->
+  <div id="modalChord" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="chordModalTitle">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h3 id="chordModalTitle">G</h3>
+        <button type="button" id="btnCloseChordModal" class="icon-btn" aria-label="Close">✕</button>
+      </div>
+      <div id="chordSvgContainer" class="chord-svg-box"></div>
+      <div class="voicing-controls">
+        <button type="button" id="btnVoicingPrev" class="btn btn-ghost btn-sm">‹ Prev</button>
+        <span id="voicingCounter" class="voicing-counter">1 / 1</span>
+        <button type="button" id="btnVoicingNext" class="btn btn-ghost btn-sm">Next ›</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 2: PASTE & CONVERT -->
+  <div id="modalPaste" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="pasteModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="pasteModalTitle">Paste & Convert Sheet</h3>
+        <button type="button" id="btnClosePasteModal" class="icon-btn" aria-label="Close">✕</button>
+      </div>
+      <p class="modal-hint">Paste traditional chords-above-lyrics text below. It will convert automatically into inline <code>[Chord]</code> format (guitar tabs stay untouched).</p>
+      <textarea id="pasteRawInput" class="editor-textarea" rows="10" placeholder="G              Em&#10;Paste chord line above&#10;C              D&#10;And lyric line below"></textarea>
+      <div class="modal-actions">
+        <button type="button" id="btnCancelPaste" class="btn btn-ghost">Cancel</button>
+        <button type="button" id="btnApplyPaste" class="btn btn-primary">Convert & Insert</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 3: SHARE SONG -->
+  <div id="modalShare" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="shareModalTitle">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h3 id="shareModalTitle">Share Song</h3>
+        <button type="button" id="btnCloseShareModal" class="icon-btn" aria-label="Close">✕</button>
+      </div>
+      <label class="toggle-row" id="shareToggleRow">
+        <span>Enable Public Read-Only Link</span>
+        <input id="shareToggle" type="checkbox">
+      </label>
+      <div id="shareLinkBox" class="share-link-box hidden">
+        <input id="shareUrlInput" type="text" readonly>
+        <div class="share-btns">
+          <button type="button" id="btnCopyShare" class="btn btn-primary btn-sm">Copy Link</button>
+          <button type="button" id="btnNativeShare" class="btn btn-ghost btn-sm hidden">Share…</button>
+        </div>
+      </div>
+      <p id="shareStatusHint" class="modal-hint">Anyone with the link can view, transpose, and auto-scroll this song without logging in.</p>
+    </div>
+  </div>
+
+  <!-- MODAL 4: SETTINGS & SYNC -->
+  <div id="modalSettings" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="settingsModalTitle">Settings</h3>
+        <button type="button" id="btnCloseSettings" class="icon-btn" aria-label="Close">✕</button>
+      </div>
+
+      <div class="settings-section">
+        <h4>Account & Cloud Sync</h4>
+        <div id="firebaseUnconfiguredNotice" class="notice-box hidden">
+          Running in local-only mode. Add your Firebase keys in <code>core.js</code> to enable Cloud Sync and Share Links.
+        </div>
+        <div id="authStatusBox" class="notice-box hidden"></div>
+
+        <div id="authSignedOut">
+          <div id="gisBtnContainer" class="gis-container"></div>
+          <div class="divider-text"><span>or Email & Password</span></div>
+          <form id="emailAuthForm" class="auth-form">
+            <input id="authEmail" type="email" placeholder="Email address" autocomplete="email">
+            <input id="authPassword" type="password" placeholder="Password (6+ chars)" autocomplete="current-password">
+            <div class="auth-btns">
+              <button type="submit" id="btnEmailSignIn" class="btn btn-primary btn-sm">Sign In</button>
+              <button type="button" id="btnEmailSignUp" class="btn btn-ghost btn-sm">Create Account</button>
+            </div>
+          </form>
+        </div>
+
+        <div id="authSignedIn" class="hidden">
+          <div class="user-card">
+            <div>
+              <div id="userEmailDisplay" class="user-email"></div>
+              <div id="userRoleSub" class="user-sub">Cloud sync active (offline-ready)</div>
+            </div>
+            <button type="button" id="btnSignOut" class="btn btn-ghost btn-sm">Sign Out</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="settings-section">
+        <h4>Performance</h4>
+        <label class="toggle-row">
+          <span>Show Chords Strip by default</span>
+          <input id="prefShowChordsBar" type="checkbox">
+        </label>
+        <label class="toggle-row">
+          <span>3-second auto-scroll countdown</span>
+          <input id="prefCountdown" type="checkbox" checked>
+        </label>
+        <label class="toggle-row">
+          <span>Auto-transpose chord shapes for Capo</span>
+          <input id="prefCapoTranspose" type="checkbox">
+        </label>
+      </div>
+
+      <div id="backupSection" class="settings-section">
+        <h4>Backup & Data (My Songs)</h4>
+        <div class="backup-btns">
+          <button type="button" id="btnExportJson" class="btn btn-ghost btn-sm">Download Backup</button>
+          <button type="button" id="btnRestoreJson" class="btn btn-ghost btn-sm">Restore Backup</button>
+          <input id="restoreFileInput" type="file" accept=".json" class="hidden">
+        </div>
+      </div>
+
+      <div id="adminToolsSection" class="settings-section hidden">
+        <h4>Admin Tools (Public Library)</h4>
+        <div id="adminLibraryStat" class="admin-stat">0 songs in Library</div>
+        <div class="backup-btns">
+          <button type="button" id="btnExportLibrary" class="btn btn-ghost btn-sm">Download Library Backup</button>
+          <button type="button" id="btnRestoreLibrary" class="btn btn-ghost btn-sm">Restore to Library</button>
+          <input id="restoreLibraryFileInput" type="file" accept=".json" class="hidden">
+        </div>
+      </div>
+
+      <div class="settings-footer">
+        Delights Chords <span id="appVersionText"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 5: CUSTOM CONFIRM DIALOG -->
+  <div id="modalConfirm" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirmModalTitle">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h3 id="confirmModalTitle">Confirm</h3>
+        <button type="button" id="btnCloseConfirm" class="icon-btn" aria-label="Close">✕</button>
+      </div>
+      <p id="confirmModalMessage" class="confirm-message"></p>
+      <div class="modal-actions">
+        <button type="button" id="btnConfirmCancel" class="btn btn-ghost btn-sm">Cancel</button>
+        <button type="button" id="btnConfirmOk" class="btn btn-danger btn-sm">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 6: VISUAL GUITAR TAB BUILDER -->
+  <div id="modalTabBuilder" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="tabBuilderTitle">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h3 id="tabBuilderTitle">Guitar Tab Builder</h3>
+        <button type="button" id="btnCloseTabBuilder" class="icon-btn" aria-label="Close">✕</button>
+      </div>
+
+      <div class="tab-builder-tools">
+        <span class="modal-hint" style="margin:0;">Tap a cell, then tap a fret or symbol below.</span>
+        <div class="editor-toolbar-btns">
+          <button type="button" id="btnTabStackMode" class="btn btn-ghost btn-xs" aria-pressed="false" title="Keep cursor on same column to stack chord notes">Stack: Off</button>
+          <button type="button" id="btnTabRemoveCols" class="btn btn-ghost btn-xs">−4 Steps</button>
+          <button type="button" id="btnTabAddCols" class="btn btn-ghost btn-xs">+4 Steps</button>
+          <button type="button" id="btnTabClearAll" class="btn btn-danger btn-xs">Clear</button>
+        </div>
+      </div>
+
+      <div class="tab-builder-grid-wrap">
+        <div id="tabBuilderGrid" class="tab-builder-grid"></div>
+      </div>
+
+      <div class="tab-keypad-section">
+        <div id="tabFretKeypad" class="tab-keypad"></div>
+        <div id="tabTechKeypad" class="tab-keypad-tech">
+          <button type="button" class="tab-key tech" data-tech="h" title="Hammer-on">h</button>
+          <button type="button" class="tab-key tech" data-tech="p" title="Pull-off">p</button>
+          <button type="button" class="tab-key tech" data-tech="/" title="Slide up">/</button>
+          <button type="button" class="tab-key tech" data-tech="\" title="Slide down">\</button>
+          <button type="button" class="tab-key tech" data-tech="b" title="Bend">b</button>
+          <button type="button" class="tab-key tech" data-tech="~" title="Vibrato">~</button>
+          <button type="button" class="tab-key clear" data-action="clear">Clear Cell</button>
+          <button type="button" class="tab-key tech" data-action="prev">← Prev</button>
+          <button type="button" class="tab-key tech" data-action="next">Next →</button>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" id="btnCancelTabBuilder" class="btn btn-ghost btn-sm">Cancel</button>
+        <button type="button" id="btnInsertTabBuilder" class="btn btn-primary btn-sm">Insert Tab</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./core.js"></script>
+</body>
+</html>
