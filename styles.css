@@ -603,6 +603,19 @@ textarea,
   color: var(--accent);
 }
 
+.meta-chip.clickable.bpm-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #0d1117;
+  font-weight: 700;
+}
+
+.meta-chip.clickable.bpm-active:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: #0d1117;
+}
+
 .song-card-fav {
   font-size: 1.15rem;
   color: var(--text-muted);
@@ -727,13 +740,6 @@ textarea,
   flex-wrap: nowrap;
 }
 
-.perf-pref-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
-}
-
 .perf-sliders-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -742,57 +748,13 @@ textarea,
   border-top: 1px solid var(--border);
 }
 
-/* Inline Mini-Metronome in Song View */
-.mini-metro-row {
+.perf-pref-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 8px;
   padding-top: 8px;
   border-top: 1px solid var(--border);
-  flex-wrap: wrap;
-}
-
-.mini-metro-left,
-.mini-metro-right {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.mini-metro-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--border);
-  transition: transform 0.08s ease, background 0.08s ease, box-shadow 0.08s ease;
-  flex-shrink: 0;
-}
-
-.mini-metro-dot.pulse {
-  background: var(--teal);
-  transform: scale(1.3);
-  box-shadow: 0 0 8px rgba(20, 184, 166, 0.75);
-}
-
-.mini-metro-dot.pulse.accent {
-  background: var(--accent);
-  box-shadow: 0 0 10px rgba(245, 158, 11, 0.85);
-}
-
-.mini-metro-play.active {
-  background: var(--teal-soft);
-  border-color: var(--teal);
-  color: var(--teal);
-}
-
-.mini-metro-bpm {
-  font-family: var(--font-mono);
-  font-size: 0.84rem;
-  font-weight: 700;
-  color: var(--accent);
-  min-width: 34px;
-  text-align: center;
 }
 
 .tool-group {
@@ -1117,11 +1079,6 @@ textarea,
   justify-content: center;
 }
 
-.wake-badge {
-  font-size: 0.9rem;
-  color: var(--accent);
-}
-
 /* Tool Views (Tuner & Metronome) */
 .tool-view-card {
   background: var(--surface);
@@ -1133,6 +1090,11 @@ textarea,
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+.tuner-card {
+  padding: 14px;
+  gap: 12px;
 }
 
 .tool-view-header {
@@ -1153,7 +1115,7 @@ textarea,
   color: var(--text-muted);
 }
 
-/* Guitar Tuner */
+/* Unified Guitar Tuner */
 .tuner-header-controls {
   display: flex;
   align-items: center;
@@ -1161,39 +1123,39 @@ textarea,
   flex-wrap: wrap;
 }
 
-.tuner-display {
+.tuner-unified {
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 12px;
-  padding: 16px 14px;
+  padding: 14px 12px 12px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 7px;
+  gap: 10px;
 }
 
-.tuner-target-badge {
-  font-size: 0.75rem;
-  font-weight: 700;
-  color: var(--teal);
-  background: var(--teal-soft);
-  border: 1px solid rgba(20, 184, 166, 0.35);
-  padding: 2px 10px;
-  border-radius: 999px;
-  text-align: center;
+.tuner-readout-top {
+  width: 100%;
+  max-width: 360px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 4px;
 }
 
 .tuner-note-wrap {
   display: flex;
   align-items: baseline;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 2px;
-  min-height: 68px;
+  min-width: 82px;
+  min-height: 54px;
 }
 
 .tuner-note {
   font-family: var(--font-mono);
-  font-size: 3.8rem;
+  font-size: 3.3rem;
   font-weight: 800;
   line-height: 1;
   color: var(--text);
@@ -1211,22 +1173,39 @@ textarea,
 
 .tuner-octave {
   font-family: var(--font-mono);
-  font-size: 1.35rem;
+  font-size: 1.2rem;
   font-weight: 700;
   color: var(--text-muted);
 }
 
-.tuner-freq {
-  font-family: var(--font-mono);
-  font-size: 0.86rem;
-  color: var(--text-muted);
+.tuner-readout-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  min-width: 0;
+  text-align: right;
+}
+
+.tuner-target-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--teal);
+  background: var(--teal-soft);
+  border: 1px solid rgba(20, 184, 166, 0.35);
+  padding: 2px 9px;
+  border-radius: 999px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .tuner-status {
-  font-size: 0.88rem;
-  font-weight: 600;
+  font-size: 0.86rem;
+  font-weight: 700;
   color: var(--text-muted);
-  min-height: 22px;
+  min-height: 20px;
 }
 
 .tuner-status.in-tune {
@@ -1237,19 +1216,24 @@ textarea,
   color: var(--accent);
 }
 
+.tuner-freq {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
 .tuner-meter-wrap {
   width: 100%;
-  max-width: 340px;
-  margin-top: 4px;
+  max-width: 360px;
 }
 
 .tuner-meter-labels {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 0.74rem;
+  font-size: 0.72rem;
   color: var(--text-muted);
-  margin-bottom: 6px;
+  margin-bottom: 5px;
 }
 
 .tuner-cents {
@@ -1260,7 +1244,7 @@ textarea,
 
 .tuner-meter-track {
   position: relative;
-  height: 14px;
+  height: 12px;
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: 999px;
@@ -1297,33 +1281,12 @@ textarea,
   box-shadow: 0 0 10px rgba(34, 197, 94, 0.7);
 }
 
-.tuner-main-actions {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-top: 8px;
-}
-
-/* Guitar Headstock Visual Tuner */
-.tuner-strings-section {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.tuner-strings-head {
-  text-align: center;
-}
-
-.tuner-headstock-wrap {
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 12px 8px 6px;
+/* Integrated Guitar Headstock Stage */
+.tuner-headstock-stage {
+  width: 100%;
   display: flex;
   justify-content: center;
+  padding-top: 4px;
 }
 
 .headstock-layout {
@@ -1497,6 +1460,21 @@ textarea,
 
 .hs-post.in-tune .hs-post-core {
   fill: var(--green);
+}
+
+.tuner-main-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+}
+
+.tuner-hint {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  text-align: center;
 }
 
 /* Metronome */
@@ -2355,7 +2333,7 @@ textarea,
   }
 
   .tuner-note {
-    font-size: 3.3rem;
+    font-size: 2.9rem;
   }
 
   .metro-bpm-num {

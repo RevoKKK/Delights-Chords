@@ -34,7 +34,7 @@ You can browse, play, tune, and practice without an account. Signing in (via **S
 | Browse, search & play **Public Library** songs | ✓ | ✓ |
 | Live transpose, capo, text size & hybrid auto-scroll | ✓ | ✓ |
 | Interactive chord diagrams & voicings | ✓ | ✓ |
-| Built-in **Guitar Tuner** & **Metronome** (including inline beat) | ✓ | ✓ |
+| Built-in **Guitar Tuner** & **Metronome** | ✓ | ✓ |
 | Open & play shared song links | ✓ | ✓ |
 | Add, edit & store private songs in **My Songs** | Sign in | ✓ |
 | Star **Favorites** & filter favorite songs | Sign in | ✓ |
@@ -50,7 +50,7 @@ Use the bottom navigation bar to switch between the four main sections:
 
 * **Library:** Browse official published songs.
 * **My Songs:** Access your private songbook and tap **+ Song** to create a new sheet (guests are prompted to sign in when tapping **+ Song**).
-* **Tuner:** Visual 3+3 guitar headstock chromatic tuner, string lock, A4 calibration, and reference tones.
+* **Tuner:** Unified 3+3 guitar headstock chromatic tuner with target string lock and A4 calibration.
 * **Metronome:** Precision tempo click track with tap tempo and subdivisions.
 
 Inside **Library** and **My Songs**, you can search by title, artist, tags, or lyrics, filter by **★ Favorites** or tag chips, and sort by **Recent**, **Title A–Z**, or **Artist A–Z**.
@@ -63,9 +63,7 @@ Tap any song card to open the performance sheet:
 
 * **Transpose:** Tap `−` or `+` to shift the key up or down (from `-11` to `+11`). Tap the number in the middle to reset back to `0`.
 * **Capo:** Choose a capo fret (`None` to `11`). To automatically adjust displayed chord shapes for your capo, enable **Auto-transpose chord shapes for Capo** in **Settings ⚙**.
-* **Inline Mini-Metronome & BPM Chip:**
-  * Practice in time right inside the song view using the **Beat** row in the performance toolbar—tap **▶ Start** / **⏸ Stop**, nudge BPM with `−` / `+`, watch the beat pulse indicator, or tap **Full ›** to open the full Metronome.
-  * Tapping a song's BPM chip (e.g., `♩ 92 BPM`) sets and starts the inline beat immediately at that tempo.
+* **BPM Metronome Toggle:** If a song has a BPM tag (e.g., `♩ 92 BPM`), tap it to start the metronome at that tempo and highlight the chip. Tap it again to stop and clear the highlight—pausing auto-scroll or leaving the song also stops it automatically.
 * **Song Tuning Shortcut:** If a song uses an alternate tuning (e.g., `🎸 Drop D`, `🎸 Half-Step Down (Eb)`), tap the tuning chip to jump straight to the **Tuner** pre-set to that tuning.
 * **Chord Diagrams:**
   * Tap any highlighted chord in the lyrics to view its fretboard diagram and switch between voicings using **‹ Prev** and **Next ›**.
@@ -75,8 +73,8 @@ Tap any song card to open the performance sheet:
   * **Auto:** Classic smooth auto-scroll using the **Speed** slider (`1`–`100`). Tap **▶ Scroll** (or **double-tap** anywhere on the lyrics) to start or pause.
   * **Mic Sound:** Listens to your guitar via microphone—scrolls smoothly while you play and automatically pauses when you stop.
   * **Mic Chord:** Listens for live chord changes in real time and highlights/scrolls to matching chord lines (best in quiet environments with clear guitar sound).
-  * Manually scrolling with your finger or mouse wheel temporarily yields auto-scroll so you can reposition anytime. Tap **↑** to return to the top. The screen stays awake automatically (`☀`) while scrolling.
-* **Save Prefs & Reset:** Tap **Save Prefs** to store your personal transpose, capo, and scroll speed for that song across devices. Tap **Reset** at any time to restore the song's default settings (Library songs use the curated default scroll speed unless overridden by your saved preference).
+  * Manually scrolling with your finger or mouse wheel temporarily yields auto-scroll so you can reposition anytime. Tap **↑** to return to the top. The screen stays awake automatically while scrolling.
+* **Save Prefs & Reset:** When you adjust transpose, capo, or scroll speed, **Save Prefs** and **Reset** appear below the Text and Speed sliders. Tap **Save Prefs** to store your personal settings across devices, or tap **Reset** to restore the song's defaults (Library songs use the curated default scroll speed unless overridden by your saved preference).
 
 ---
 
@@ -84,11 +82,10 @@ Tap any song card to open the performance sheet:
 
 Open the **Tuner** tab in the bottom bar to tune your guitar offline:
 
-* **Visual Guitar Headstock & Chromatic Mic Tuner:** Tap **Start Mic** and pluck a string. The display shows the detected note, frequency (`Hz`), cents offset (`¢`), live meter needle, and lights up the matching string and peg on the 3+3 guitar headstock—**amber** when flat/sharp and **green** when in tune (`±5¢`).
+* **Unified Guitar Headstock & Chromatic Tuner:** Tap **Start Mic** and pluck a string. The single-screen tuner displays the detected note, frequency (`Hz`), cents offset (`¢`), live meter needle, and lights up the matching string and peg on the 3+3 guitar headstock—**amber** when flat/sharp and **green** when in tune (`±5¢`).
 * **Tuning Presets:** Switch between **Standard**, **Drop D**, **Half-Step Down (Eb)**, **Full-Step Down (D)**, **Open G**, and **DADGAD** (your last-used preset is remembered automatically).
 * **A4 Calibration:** Adjust reference pitch between `440 Hz`, `432 Hz`, `442 Hz`, and `444 Hz`.
-* **Target String Lock:** Tap **🔓 Auto** to lock onto a single string (`🔒 Locked`) when tuning loose or newly restrung strings, then tap any peg on the headstock to switch the locked target.
-* **Tune by Ear:** Tap any of the 6 tuning pegs on the headstock to hear a plucked guitar reference tone without using the microphone.
+* **Target String Lock:** Tap any of the 6 tuning pegs on the headstock (or tap **🔓 Auto**) to lock onto a single string (`🔒`) when tuning loose or newly restrung strings. Tap the locked peg again—or tap the lock button—to return to Auto Detect.
 
 ---
 

@@ -127,11 +127,6 @@
 
             <button id="btnToggleChordsBar" class="tool-btn" title="Toggle chords strip">Chords</button>
           </div>
-
-          <div class="perf-pref-actions">
-            <button type="button" id="btnResetViewPrefs" class="btn btn-ghost btn-xs hidden" title="Reset to default song settings">Reset</button>
-            <button type="button" id="btnSaveViewPrefs" class="btn btn-primary btn-xs hidden" title="Save preferences for this song">Save Prefs</button>
-          </div>
         </div>
 
         <div class="perf-sliders-row">
@@ -148,19 +143,9 @@
           </div>
         </div>
 
-        <!-- Inline Mini-Metronome -->
-        <div id="songMiniMetro" class="mini-metro-row">
-          <div class="mini-metro-left">
-            <span id="songMetroDot" class="mini-metro-dot" aria-hidden="true"></span>
-            <span class="tool-label">Beat</span>
-            <button type="button" id="btnSongMetroToggle" class="tool-btn mini-metro-play" aria-label="Start or stop metronome">▶ Start</button>
-          </div>
-          <div class="mini-metro-right">
-            <button type="button" id="btnSongMetroDown" class="tool-btn" aria-label="Decrease tempo">−</button>
-            <span id="songMetroBpmVal" class="mini-metro-bpm">100</span>
-            <button type="button" id="btnSongMetroUp" class="tool-btn" aria-label="Increase tempo">+</button>
-            <button type="button" id="btnSongMetroFull" class="btn btn-ghost btn-xs" title="Open full Metronome">Full ›</button>
-          </div>
+        <div id="perfPrefRow" class="perf-pref-row hidden">
+          <button type="button" id="btnResetViewPrefs" class="btn btn-ghost btn-xs hidden" title="Reset to default song settings">Reset</button>
+          <button type="button" id="btnSaveViewPrefs" class="btn btn-primary btn-xs hidden" title="Save preferences for this song">Save Prefs</button>
         </div>
       </div>
 
@@ -180,7 +165,6 @@
         <button id="btnScrollToggle" class="btn btn-primary btn-sm scroll-play-btn">▶ Scroll</button>
         <span id="audioScrollStatus" class="audio-pill hidden" title="Microphone listener status">🎤</span>
         <span id="scrollCountdown" class="countdown-badge hidden">3</span>
-        <span id="wakeLockBadge" class="wake-badge hidden" title="Screen Wake Lock active">☀</span>
         <button id="btnScrollTop" class="icon-btn btn-xs" aria-label="Scroll to top" title="Top">↑</button>
       </div>
     </section>
@@ -314,11 +298,11 @@
 
     <!-- VIEW 4: GUITAR TUNER -->
     <section id="viewTuner" class="view hidden">
-      <div class="tool-view-card">
+      <div class="tool-view-card tuner-card">
         <div class="tool-view-header">
           <div>
             <h2 class="tool-view-title">Guitar Tuner</h2>
-            <p class="tool-view-sub">Chromatic mic tuner & reference tones</p>
+            <p class="tool-view-sub">Chromatic mic tuner</p>
           </div>
           <div class="tuner-header-controls">
             <select id="tunerPresetSelect" class="compact-select" aria-label="Tuning preset">
@@ -338,14 +322,18 @@
           </div>
         </div>
 
-        <div class="tuner-display">
-          <div id="tunerTargetBadge" class="tuner-target-badge">Auto Detect • A4 440 Hz</div>
-          <div class="tuner-note-wrap">
-            <span id="tunerNote" class="tuner-note">—</span>
-            <span id="tunerOctave" class="tuner-octave"></span>
+        <div class="tuner-unified">
+          <div class="tuner-readout-top">
+            <div class="tuner-note-wrap">
+              <span id="tunerNote" class="tuner-note">—</span>
+              <span id="tunerOctave" class="tuner-octave"></span>
+            </div>
+            <div class="tuner-readout-meta">
+              <div id="tunerTargetBadge" class="tuner-target-badge">Auto Detect • A4 440 Hz</div>
+              <div id="tunerStatus" class="tuner-status">Tap Start Mic to tune</div>
+              <div id="tunerFreq" class="tuner-freq">0.0 Hz</div>
+            </div>
           </div>
-          <div id="tunerFreq" class="tuner-freq">0.0 Hz</div>
-          <div id="tunerStatus" class="tuner-status">Tap Start Mic to tune</div>
 
           <div class="tuner-meter-wrap" aria-hidden="true">
             <div class="tuner-meter-labels">
@@ -359,17 +347,14 @@
             </div>
           </div>
 
+          <div id="tunerStringsRow" class="tuner-headstock-stage"></div>
+
           <div class="tuner-main-actions">
             <button type="button" id="btnTunerToggle" class="btn btn-primary">Start Mic</button>
             <button type="button" id="btnTunerLock" class="btn btn-ghost btn-sm" aria-pressed="false" title="Lock tuner to a single string">🔓 Auto</button>
           </div>
-        </div>
 
-        <div class="tuner-strings-section">
-          <div class="tuner-strings-head">
-            <span class="tool-label">Guitar Headstock (Tap a peg for reference tone or lock target)</span>
-          </div>
-          <div id="tunerStringsRow" class="tuner-headstock-wrap"></div>
+          <div class="tuner-hint">Tap a peg to lock that string • Tap again for Auto</div>
         </div>
       </div>
     </section>

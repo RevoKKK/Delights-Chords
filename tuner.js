@@ -99,8 +99,6 @@ const tunerState = {
   lockedStr: null, // null = Auto Detect, or 1..6 = locked target string
 
   audioCtx: null,
-  toneCtx: null,
-  activeTone: null,
   stream: null,
   analyser: null,
   buffer: null,
@@ -108,11 +106,9 @@ const tunerState = {
   rafId: null,
   lastAnalyzeTs: 0,
   lastSignalTs: 0,
-  suppressMicUntil: 0,
   smoothCents: 0,
   smoothFreq: 0,
   lastMatchedStr: null,
-  activeToneTimer: null,
   onToast: () => {},
   onWakeLockChange: () => {}
 };
@@ -164,6 +160,19 @@ function getCurrentPresetStrings() {
     octave: s.note.slice(-1),
     freq: s.freq * ratio
   }));
+}
+
+function getLockedStringObj() {
+  if (tunerState.lockedStr === null) return null;
+  return getCurrentPresetStrings().find(s => s.str === tunerState.lockedStr) || null;
+}
+
+function getIdleStatusMessage() {
+  const lockedObj = getLockedStringObj();
+  if (tunerState.running) {
+    return lockedObj ? `Pluck String ${lockedObj.str} (${lockedObj.note})` : 'Listening… pluck a string';
+  }
+  return lockedObj ? `Locked ${lockedObj.note} — tap Start Mic` : 'Tap Start Mic to tune';
 }
 
 function freqToNoteInfo(freq, useFlats = false) {
@@ -278,7 +287,7 @@ function detectPitchYIN(buf, sampleRate) {
 function buildPegButtonHtml(s) {
   const locked = tunerState.lockedStr === s.str;
   return `
-    <button type="button" class="tuner-peg-btn${locked ? ' locked' : ''}" data-tuner-str="${s.str}" data-freq="${s.freq.toFixed(2)}" title="String ${s.str} • ${s.note} (${s.freq.toFixed(1)} Hz)">
+    <button type="button" class="tuner-peg-btn${locked ? ' locked' : ''}" data-tuner-str="${s.str}" aria-pressed="${locked}" title="Lock String ${s.str} • ${s.note} (${s.freq.toFixed(1)} Hz)">
       <span class="tuner-peg-note">${s.label}</span>
       <span class="tuner-peg-num">${s.str}</span>
     </button>
@@ -356,14 +365,12 @@ function renderHeadstock() {
 function updateLockUI() {
   const lockBtn = $('btnTunerLock');
   const badgeEl = $('tunerTargetBadge');
-  const strings = getCurrentPresetStrings();
-  const lockedObj = tunerState.lockedStr !== null
-    ? strings.find(s => s.str === tunerState.lockedStr)
-    : null;
+  const statusEl = $('tunerStatus');
+  const lockedObj = getLockedStringObj();
 
   if (lockBtn) {
     if (lockedObj) {
-      lockBtn.textContent = `🔒 Locked: ${lockedObj.note}`;
+      lockBtn.textContent = `🔒 ${lockedObj.note}`;
       lockBtn.classList.add('active');
       lockBtn.setAttribute('aria-pressed', 'true');
     } else {
@@ -373,16 +380,24 @@ function updateLockUI() {
     }
   }
 
-  if (badgeEl && !tunerState.lastSignalTs) {
-    badgeEl.textContent = lockedObj
-      ? `Locked • String ${lockedObj.str} (${lockedObj.note} • ${lockedObj.freq.toFixed(1)} Hz)`
-      : `Auto Detect • A4 ${tunerState.a4} Hz`;
+  if (!tunerState.lastSignalTs) {
+    if (badgeEl) {
+      badgeEl.textContent = lockedObj
+        ? `🔒 String ${lockedObj.str} • ${lockedObj.note} (${lockedObj.freq.toFixed(1)} Hz)`
+        : `Auto Detect • A4 ${tunerState.a4} Hz`;
+    }
+    if (statusEl) {
+      statusEl.textContent = getIdleStatusMessage();
+      statusEl.className = 'tuner-status';
+    }
   }
 
   const wrap = $('tunerStringsRow');
   if (!wrap) return;
   wrap.querySelectorAll('.tuner-peg-btn').forEach(btn => {
-    btn.classList.toggle('locked', Number(btn.dataset.tunerStr) === tunerState.lockedStr);
+    const isLocked = Number(btn.dataset.tunerStr) === tunerState.lockedStr;
+    btn.classList.toggle('locked', isLocked);
+    btn.setAttribute('aria-pressed', String(isLocked));
   });
   wrap.querySelectorAll('[data-svg-str]').forEach(el => {
     el.classList.toggle('locked', Number(el.dataset.svgStr) === tunerState.lockedStr);
@@ -420,7 +435,7 @@ function highlightDetectedString(strNum, inTune) {
   });
 }
 
-function resetTunerDisplay(message = 'Tap Start Mic to tune') {
+function resetTunerDisplay(message = null) {
   const noteEl = $('tunerNote');
   const octEl = $('tunerOctave');
   const freqEl = $('tunerFreq');
@@ -434,17 +449,19 @@ function resetTunerDisplay(message = 'Tap Start Mic to tune') {
   }
   if (octEl) octEl.textContent = '';
   if (freqEl) freqEl.textContent = '0.0 Hz';
-  if (statusEl) {
-    statusEl.textContent = message;
-    statusEl.className = 'tuner-status';
-  }
   if (centsEl) centsEl.textContent = '0 ¢';
   if (needleEl) {
     needleEl.style.left = '50%';
     needleEl.classList.remove('in-tune');
   }
+
   clearStringHighlights();
   updateLockUI();
+
+  if (message && statusEl) {
+    statusEl.textContent = message;
+    statusEl.className = 'tuner-status';
+  }
 }
 
 function updateToggleButton() {
@@ -542,11 +559,6 @@ function updatePitchUI(freq) {
 function analyzeLoop(ts) {
   if (!tunerState.running) return;
 
-  if (ts < tunerState.suppressMicUntil) {
-    tunerState.rafId = requestAnimationFrame(analyzeLoop);
-    return;
-  }
-
   if (ts - tunerState.lastAnalyzeTs >= 36) {
     tunerState.lastAnalyzeTs = ts;
     tunerState.analyser.getFloatTimeDomainData(tunerState.buffer);
@@ -560,114 +572,11 @@ function analyzeLoop(ts) {
       tunerState.smoothCents = 0;
       tunerState.lastSignalTs = 0;
       tunerState.lastMatchedStr = null;
-      resetTunerDisplay('Listening… pluck a string');
+      resetTunerDisplay();
     }
   }
 
   tunerState.rafId = requestAnimationFrame(analyzeLoop);
-}
-
-function stopActiveReferenceTone() {
-  clearTimeout(tunerState.activeToneTimer);
-  tunerState.activeToneTimer = null;
-
-  if (tunerState.activeTone && tunerState.toneCtx) {
-    const { osc1, osc2, master } = tunerState.activeTone;
-    const now = tunerState.toneCtx.currentTime;
-    try {
-      master.gain.cancelScheduledValues(now);
-      master.gain.setTargetAtTime(0.0001, now, 0.012);
-      osc1.stop(now + 0.05);
-      osc2.stop(now + 0.05);
-    } catch {}
-    tunerState.activeTone = null;
-  }
-}
-
-// Synthesize a warm plucked guitar reference tone (no overlap, mic-bleed protected)
-function playReferenceTone(freq, strNum) {
-  const AudioCtx = window.AudioContext || window.webkitAudioContext;
-  if (!AudioCtx) {
-    tunerState.onToast('Web Audio not supported on this browser');
-    return;
-  }
-
-  if (!tunerState.toneCtx) {
-    tunerState.toneCtx = new AudioCtx();
-  }
-  const ctx = tunerState.toneCtx;
-  if (ctx.state === 'suspended') {
-    ctx.resume().catch(() => {});
-  }
-
-  stopActiveReferenceTone();
-
-  // Pause mic analysis while reference tone rings so speaker output does not bleed into the meter
-  if (tunerState.running) {
-    tunerState.suppressMicUntil = performance.now() + 1950;
-  }
-
-  const now = ctx.currentTime;
-  const master = ctx.createGain();
-  master.gain.setValueAtTime(0.0001, now);
-  master.gain.linearRampToValueAtTime(0.32, now + 0.012);
-  master.gain.exponentialRampToValueAtTime(0.0008, now + 1.85);
-
-  const filter = ctx.createBiquadFilter();
-  filter.type = 'lowpass';
-  filter.frequency.setValueAtTime(Math.min(3600, freq * 7), now);
-  filter.frequency.exponentialRampToValueAtTime(Math.max(240, freq * 1.8), now + 1.4);
-
-  const osc1 = ctx.createOscillator();
-  osc1.type = 'triangle';
-  osc1.frequency.setValueAtTime(freq, now);
-
-  const osc2 = ctx.createOscillator();
-  osc2.type = 'sawtooth';
-  osc2.frequency.setValueAtTime(freq, now);
-
-  const g1 = ctx.createGain();
-  g1.gain.value = 0.72;
-  const g2 = ctx.createGain();
-  g2.gain.value = 0.22;
-
-  osc1.connect(g1).connect(filter);
-  osc2.connect(g2).connect(filter);
-  filter.connect(master).connect(ctx.destination);
-
-  osc1.start(now);
-  osc2.start(now);
-  osc1.stop(now + 1.9);
-  osc2.stop(now + 1.9);
-
-  tunerState.activeTone = { osc1, osc2, master };
-
-  const presetStr = getCurrentPresetStrings().find(s => s.str === strNum);
-  highlightDetectedString(strNum, false);
-  if (presetStr) {
-    if ($('tunerTargetBadge')) {
-      $('tunerTargetBadge').textContent = `Reference Tone • String ${presetStr.str} (${presetStr.note})`;
-    }
-    if ($('tunerNote')) {
-      $('tunerNote').textContent = presetStr.noteName;
-      $('tunerNote').className = 'tuner-note';
-    }
-    if ($('tunerOctave')) $('tunerOctave').textContent = presetStr.octave;
-    if ($('tunerFreq')) $('tunerFreq').textContent = `${presetStr.freq.toFixed(1)} Hz`;
-    if ($('tunerStatus')) {
-      $('tunerStatus').textContent = 'Playing reference tone';
-      $('tunerStatus').className = 'tuner-status';
-    }
-  }
-
-  tunerState.activeToneTimer = setTimeout(() => {
-    tunerState.activeTone = null;
-    if (!tunerState.running) {
-      resetTunerDisplay('Tap Start Mic to tune');
-    } else if (!tunerState.lastSignalTs) {
-      resetTunerDisplay('Listening… pluck a string');
-    }
-  }, 1900);
 }
 
 export function setTunerPreset(presetKey, options = {}) {
@@ -685,7 +594,7 @@ export function setTunerPreset(presetKey, options = {}) {
 
   renderHeadstock();
   if (!tunerState.running) {
-    resetTunerDisplay('Tap Start Mic to tune');
+    resetTunerDisplay();
   } else {
     updateLockUI();
   }
@@ -705,8 +614,6 @@ export async function startTuner() {
     resetTunerDisplay('Microphone unavailable in this browser');
     return false;
   }
-
-  stopActiveReferenceTone();
 
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
@@ -751,10 +658,9 @@ export async function startTuner() {
     tunerState.lastAnalyzeTs = 0;
     tunerState.lastSignalTs = 0;
     tunerState.lastMatchedStr = null;
-    tunerState.suppressMicUntil = 0;
 
     updateToggleButton();
-    resetTunerDisplay('Listening… pluck a string');
+    resetTunerDisplay();
     tunerState.onWakeLockChange(true);
     tunerState.rafId = requestAnimationFrame(analyzeLoop);
     return true;
@@ -771,7 +677,6 @@ export async function startTuner() {
 
 export function stopTuner() {
   tunerState.startSeq++;
-  stopActiveReferenceTone();
 
   if (!tunerState.running) return;
   tunerState.running = false;
@@ -797,7 +702,7 @@ export function stopTuner() {
   tunerState.lastMatchedStr = null;
 
   updateToggleButton();
-  resetTunerDisplay('Tap Start Mic to tune');
+  resetTunerDisplay();
   tunerState.onWakeLockChange(false);
 }
 
@@ -821,7 +726,7 @@ export function initTuner({ onToast, onWakeLockChange } = {}) {
   }
 
   renderHeadstock();
-  resetTunerDisplay('Tap Start Mic to tune');
+  resetTunerDisplay();
   updateToggleButton();
 
   $('tunerPresetSelect')?.addEventListener('change', e => {
@@ -835,7 +740,7 @@ export function initTuner({ onToast, onWakeLockChange } = {}) {
     saveTunerPrefs();
     renderHeadstock();
     if (!tunerState.running) {
-      resetTunerDisplay('Tap Start Mic to tune');
+      resetTunerDisplay();
     } else {
       updateLockUI();
     }
@@ -849,12 +754,12 @@ export function initTuner({ onToast, onWakeLockChange } = {}) {
       updateLockUI();
       tunerState.onToast('Auto string detect enabled');
     } else {
-      // Lock currently detected string, or default to String 6 (low E)
       const targetStr = tunerState.lastMatchedStr || 6;
       tunerState.lockedStr = targetStr;
+      tunerState.lastMatchedStr = null;
       updateLockUI();
-      const s = getCurrentPresetStrings().find(x => x.str === targetStr);
-      tunerState.onToast(`Locked String ${targetStr} (${s?.note || ''}) — tap any peg to switch`);
+      const s = getLockedStringObj();
+      tunerState.onToast(`Locked String ${targetStr} (${s?.note || ''})`);
     }
   });
 
@@ -864,23 +769,22 @@ export function initTuner({ onToast, onWakeLockChange } = {}) {
   });
 
   $('tunerStringsRow')?.addEventListener('click', e => {
-    const btn = e.target.closest('[data-freq]');
+    const btn = e.target.closest('[data-tuner-str]');
     if (!btn) return;
-    const freq = Number(btn.dataset.freq);
     const strNum = Number(btn.dataset.tunerStr);
-    if (!Number.isFinite(freq) || !Number.isFinite(strNum)) return;
+    if (!Number.isFinite(strNum)) return;
 
-    // If Lock mode is active, tapping a peg locks that string immediately
-    if (tunerState.lockedStr !== null) {
+    if (tunerState.lockedStr === strNum) {
+      tunerState.lockedStr = null;
+      tunerState.lastMatchedStr = null;
+      updateLockUI();
+      tunerState.onToast('Auto string detect enabled');
+    } else {
       tunerState.lockedStr = strNum;
       tunerState.lastMatchedStr = null;
       updateLockUI();
-      if (!tunerState.running) {
-        playReferenceTone(freq, strNum);
-      }
-      return;
+      const s = getLockedStringObj();
+      tunerState.onToast(`Locked String ${strNum} (${s?.note || ''})`);
     }
-
-    playReferenceTone(freq, strNum);
   });
 }

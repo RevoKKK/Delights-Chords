@@ -28,11 +28,9 @@ import {
 
 import {
   initMetronome,
-  getMetronomeBpm,
   setMetronomeBpm,
   startMetronome,
   stopMetronome,
-  toggleMetronome,
   isMetronomeRunning
 } from './metronome.js';
 
@@ -133,6 +131,7 @@ const state = {
   viewCapo: 0,
   viewScrollSpeed: 35,
   showChordsBar: false,
+  songBpmMetroActive: false,
 
   // Chord modal state
   modalChordName: '',
@@ -188,7 +187,6 @@ const state = {
 
 let confirmResolver = null;
 let confirmSkipHistoryOnOk = false;
-let miniMetroPulseTimer = null;
 let lastBodyTapTime = 0;
 let lastBodyTapX = 0;
 let lastBodyTapY = 0;
@@ -1680,7 +1678,7 @@ function setView(viewName, options = {}) {
   const { preserveQuery = false } = options;
 
   if (state.view === 'song' && viewName !== 'song') {
-    stopAutoScroll();
+    stopAutoScroll({ stopMetro: state.songBpmMetroActive });
   }
   if (state.view === 'tuner' && viewName !== 'tuner') {
     stopTuner();
@@ -1943,43 +1941,24 @@ function renderLibrary() {
 }
 
 // ============================================================
-// 8. SONG PERFORMANCE VIEW & INLINE MINI-METRONOME
+// 8. SONG PERFORMANCE VIEW
 // ============================================================
-function syncSongMiniMetroUI({ running = isMetronomeRunning(), bpm = getMetronomeBpm() } = {}) {
-  const bpmEl = $('songMetroBpmVal');
-  const toggleBtn = $('btnSongMetroToggle');
-  const dotEl = $('songMetroDot');
-
-  if (bpmEl) bpmEl.textContent = String(bpm);
-  if (toggleBtn) {
-    toggleBtn.textContent = running ? '⏸ Stop' : '▶ Start';
-    toggleBtn.classList.toggle('active', running);
-  }
-  if (dotEl && !running) {
-    clearTimeout(miniMetroPulseTimer);
-    dotEl.classList.remove('pulse', 'accent');
-  }
-}
-
-function flashSongMiniMetroDot({ isAccent = false } = {}) {
-  if (state.view !== 'song') return;
-  const dotEl = $('songMetroDot');
-  if (!dotEl) return;
-
-  dotEl.classList.remove('pulse', 'accent');
-  // Force reflow so rapid beats pulse crisply
-  void dotEl.offsetWidth;
-  dotEl.classList.add('pulse');
-  if (isAccent) dotEl.classList.add('accent');
-
-  clearTimeout(miniMetroPulseTimer);
-  miniMetroPulseTimer = setTimeout(() => {
-    dotEl.classList.remove('pulse', 'accent');
-  }, 115);
+function syncSongBpmChipUI() {
+  const bpmBtn = $('songMetaRow')?.querySelector('[data-open-bpm]');
+  if (!bpmBtn) return;
+  const active = Boolean(isMetronomeRunning() && state.songBpmMetroActive);
+  bpmBtn.classList.toggle('bpm-active', active);
+  bpmBtn.setAttribute('aria-pressed', String(active));
 }
 
 function openSong(song, isShared = false, options = {}) {
   const { pushHistory = true } = options;
+
+  if (state.songBpmMetroActive) {
+    stopMetronome();
+    state.songBpmMetroActive = false;
+  }
+
   state.sharedSong = isShared ? song : null;
   state.currentSongId = isShared ? null : song.id;
   state.currentSongSource = isShared ? null : song.source;
@@ -1993,16 +1972,11 @@ function openSong(song, isShared = false, options = {}) {
   state.viewScrollSpeed = eff.scrollSpeed;
   state.showChordsBar = Boolean(state.prefs.showChordsBar);
 
-  if (song.bpm && !isMetronomeRunning()) {
-    setMetronomeBpm(song.bpm);
-  }
-
   if (pushHistory) {
     pushViewHistory('song', { songId: song.id, source: song.source });
   }
   setView('song');
   renderSongView(song, true);
-  syncSongMiniMetroUI();
 }
 
 function getActiveSong() {
@@ -2034,6 +2008,7 @@ function renderSongView(song, syncControls = true) {
   const effKey = transposeKey(song.key, state.viewTranspose);
   const shapeKey = capoActive ? transposeKey(song.key, shapeShift) : '';
 
+  const bpmActive = Boolean(isMetronomeRunning() && state.songBpmMetroActive);
   const meta = [];
   if (effKey) meta.push(`<span class="meta-chip accent">Key ${escapeHtml(effKey)}</span>`);
   if (state.viewCapo > 0) {
@@ -2043,7 +2018,7 @@ function renderSongView(song, syncControls = true) {
     meta.push(`<span class="meta-chip accent">${capoLabel}</span>`);
   }
   if (song.bpm) {
-    meta.push(`<button type="button" class="meta-chip clickable" data-open-bpm="${song.bpm}" title="Start inline beat at ${song.bpm} BPM">♩ ${song.bpm} BPM</button>`);
+    meta.push(`<button type="button" class="meta-chip clickable${bpmActive ? ' bpm-active' : ''}" data-open-bpm="${song.bpm}" aria-pressed="${bpmActive}" title="Tap to start or stop metronome at ${song.bpm} BPM">♩ ${song.bpm} BPM</button>`);
   }
   if (song.tuning && song.tuning !== 'Standard') {
     const tuningPresetKey = matchTuningPresetKey(song.tuning);
@@ -2085,12 +2060,14 @@ function renderSongView(song, syncControls = true) {
 }
 
 function updateSaveViewPrefsButton(song) {
+  const prefRow = $('perfPrefRow');
   const saveBtn = $('btnSaveViewPrefs');
   const resetBtn = $('btnResetViewPrefs');
 
   if (state.sharedSong) {
     saveBtn.classList.add('hidden');
     resetBtn.classList.add('hidden');
+    prefRow?.classList.add('hidden');
     return;
   }
 
@@ -2121,6 +2098,8 @@ function updateSaveViewPrefsButton(song) {
     state.viewScrollSpeed !== (song.scrollSpeed || 35);
   const canReset = differsFromSongBase || hasSavedPersonalOverride(song.id);
   resetBtn.classList.toggle('hidden', !canReset);
+
+  prefRow?.classList.toggle('hidden', !dirty && !canReset);
 }
 
 function renderChordsUsedStrip(chords) {
@@ -2191,12 +2170,8 @@ async function syncWakeLock() {
     if (state.wakeLock) return;
     try {
       state.wakeLock = await navigator.wakeLock.request('screen');
-      $('wakeLockBadge').classList.remove('hidden');
       state.wakeLock.addEventListener('release', () => {
         state.wakeLock = null;
-        if (state.wakeLockHolders.size === 0) {
-          $('wakeLockBadge').classList.add('hidden');
-        }
       });
     } catch {}
   } else if (state.wakeLock) {
@@ -2204,9 +2179,6 @@ async function syncWakeLock() {
       await state.wakeLock.release();
     } catch {}
     state.wakeLock = null;
-    $('wakeLockBadge').classList.add('hidden');
-  } else {
-    $('wakeLockBadge').classList.add('hidden');
   }
 }
 
@@ -2268,7 +2240,7 @@ function startScrollLoop() {
       }
 
       if (isPageAtBottom()) {
-        stopAutoScroll();
+        stopAutoScroll({ stopMetro: state.songBpmMetroActive });
         showToast('Reached end of song');
         return;
       }
@@ -2282,7 +2254,7 @@ function startScrollLoop() {
 
 async function toggleAutoScroll() {
   if (state.scrolling || state.countdownTimer || isAudioScrollRunning()) {
-    stopAutoScroll();
+    stopAutoScroll({ stopMetro: true });
     return;
   }
 
@@ -2365,7 +2337,7 @@ async function toggleAutoScroll() {
   }, 1000);
 }
 
-function stopAutoScroll() {
+function stopAutoScroll({ stopMetro = false } = {}) {
   if (state.countdownTimer) {
     clearInterval(state.countdownTimer);
     state.countdownTimer = null;
@@ -2382,6 +2354,10 @@ function stopAutoScroll() {
   updateScrollButton(false);
   setWakeLockHolder('scroll', false);
   setWakeLockHolder('audioScroll', false);
+
+  if (stopMetro && isMetronomeRunning()) {
+    stopMetronome();
+  }
 }
 
 function updateScrollButton(counting = false) {
@@ -3146,18 +3122,24 @@ function bindEvents() {
     if (song) openSong(song, false);
   });
 
-  // Song Meta Chips -> Inline Beat (BPM) & Tuner Preset Shortcut (Tuning)
+  // Song Meta Chips -> Toggle Metronome (BPM) & Tuner Preset Shortcut (Tuning)
   $('songMetaRow').addEventListener('click', e => {
     const bpmBtn = e.target.closest('[data-open-bpm]');
     if (bpmBtn) {
       const bpm = Number(bpmBtn.dataset.openBpm);
       if (!Number.isFinite(bpm)) return;
-      setMetronomeBpm(bpm);
-      if (!isMetronomeRunning()) {
+
+      if (isMetronomeRunning() && state.songBpmMetroActive) {
+        stopMetronome();
+        state.songBpmMetroActive = false;
+        syncSongBpmChipUI();
+      } else {
         if (isAudioScrollRunning()) stopAutoScroll();
+        setMetronomeBpm(bpm);
+        state.songBpmMetroActive = true;
         startMetronome();
+        syncSongBpmChipUI();
       }
-      showToast(`Metronome: ${bpm} BPM`);
       return;
     }
 
@@ -3165,34 +3147,12 @@ function bindEvents() {
     if (tuningBtn) {
       const presetKey = tuningBtn.dataset.openTuning;
       if (!presetKey || !TUNING_PRESETS[presetKey]) return;
-      stopAutoScroll();
+      stopAutoScroll({ stopMetro: state.songBpmMetroActive });
       setTunerPreset(presetKey, { silent: true });
       state.historyDepth = 0;
       navigateToMainTab('tuner');
       showToast(`Tuner set to ${TUNING_PRESETS[presetKey].label}`);
     }
-  });
-
-  // Song View Inline Mini-Metronome controls
-  $('btnSongMetroToggle').addEventListener('click', () => {
-    if (!isMetronomeRunning() && isAudioScrollRunning()) {
-      stopAutoScroll();
-    }
-    toggleMetronome();
-  });
-
-  $('btnSongMetroDown').addEventListener('click', () => {
-    setMetronomeBpm(getMetronomeBpm() - 1);
-  });
-
-  $('btnSongMetroUp').addEventListener('click', () => {
-    setMetronomeBpm(getMetronomeBpm() + 1);
-  });
-
-  $('btnSongMetroFull').addEventListener('click', () => {
-    stopAutoScroll();
-    state.historyDepth = 0;
-    navigateToMainTab('metronome');
   });
 
   // Song performance controls
@@ -3401,7 +3361,7 @@ function bindEvents() {
   $('btnScrollToggle').addEventListener('click', toggleAutoScroll);
 
   $('btnScrollTop').addEventListener('click', () => {
-    stopAutoScroll();
+    stopAutoScroll({ stopMetro: state.songBpmMetroActive });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   });
 
@@ -4084,8 +4044,10 @@ async function init() {
       }
       setWakeLockHolder('metronome', active);
     },
-    onStateChange: syncSongMiniMetroUI,
-    onBeat: flashSongMiniMetroDot
+    onStateChange: ({ running }) => {
+      if (!running) state.songBpmMetroActive = false;
+      syncSongBpmChipUI();
+    }
   });
 
   bindEvents();
