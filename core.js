@@ -10,9 +10,11 @@ import {
 } from './parser.js';
 
 import {
+  CHORD_ROOTS,
   loadChordDatabase,
   isFullDatabaseLoaded,
   getChordPositions,
+  getChordsLibraryList,
   renderChordSvg,
   renderUnknownChordSvg
 } from './chords.js';
@@ -43,7 +45,7 @@ import {
   getAudioScrollMode
 } from './audio-scroll.js';
 
-export const APP_VERSION = 'v0.0.1';
+export const APP_VERSION = 'v0.0.2';
 
 // ============================================================
 // 1. FIREBASE & GOOGLE IDENTITY CONFIG
@@ -63,7 +65,7 @@ const GOOGLE_CLIENT_ID = '842865109891-rndlbk6icdjj1bi3gdcqpor394ou811s.apps.goo
 const STORAGE_LIBRARY_KEY = 'delights_chords_library_v1';
 const STORAGE_SONGS_KEY = 'delights_chords_songs_v1';
 const STORAGE_SONG_PREFS_KEY = 'delights_chords_song_prefs_v1';
-const STORAGE_PREFS_KEY = 'delights_chords_prefs_v2';
+const STORAGE_PREFS_KEY = 'delights_chords_prefs_v3';
 const STORAGE_OWNER_KEY = 'delights_chords_owner_v1';
 const STORAGE_OWNER_META_KEY = 'delights_chords_owner_meta_v1';
 const STORAGE_DIRTY_KEY = 'delights_chords_dirty_v1';
@@ -90,12 +92,18 @@ const state = {
   songPrefs: {}, // { [songId]: { transposeOffset?, capo?, scrollSpeed?, favorite?, updatedAt } }
 
   activeSource: 'library', // 'library' | 'personal'
-  view: 'library', // 'library' | 'song' | 'editor' | 'tuner' | 'metronome'
+  view: 'library', // 'library' | 'song' | 'editor' | 'chords' | 'tuner' | 'metronome'
   currentSongId: null,
   currentSongSource: null, // 'library' | 'personal'
   directLibrarySong: null, // Fallback for ?lib=... before library snapshot arrives
   sharedSong: null,
   loadingSharedLink: false,
+
+  // Chords Library tab state
+  chordLibRoot: 'C',
+  chordLibCat: 'common', // 'common' | 'inKey' | 'extended' | 'slash' | 'all'
+  chordLibKeyQual: 'major', // 'major' | 'minor'
+  chordLibSearch: '',
 
   // Editor state
   editingSongId: null,
@@ -157,12 +165,14 @@ const state = {
   deletedIds: new Set(),
   dirtyPrefIds: new Set(),
 
-  // User UI preferences (Chords strip defaults to OFF)
+  // User UI preferences (Chords strip & 3s countdown default to OFF)
   prefs: {
     fontSize: 17,
     showChordsBar: false,
-    countdown: true,
-    capoTranspose: false
+    countdown: false,
+    capoTranspose: false,
+    keepAwake: false,
+    leftHanded: false
   },
 
   // Firebase & GIS runtime handles
@@ -182,7 +192,8 @@ const state = {
   unsubPrefs: null,
   gisInitialized: false,
   gisRetryTimer: null,
-  swRegistration: null
+  swRegistration: null,
+  pendingAppReload: false
 };
 
 let confirmResolver = null;
@@ -304,6 +315,14 @@ function pushModalHistory() {
   } catch {}
 }
 
+function syncSettingsFormFromPrefs() {
+  if ($('prefShowChordsBar')) $('prefShowChordsBar').checked = Boolean(state.prefs.showChordsBar);
+  if ($('prefCountdown')) $('prefCountdown').checked = Boolean(state.prefs.countdown);
+  if ($('prefCapoTranspose')) $('prefCapoTranspose').checked = Boolean(state.prefs.capoTranspose);
+  if ($('prefKeepAwake')) $('prefKeepAwake').checked = Boolean(state.prefs.keepAwake);
+  if ($('prefLeftHanded')) $('prefLeftHanded').checked = Boolean(state.prefs.leftHanded);
+}
+
 function openModal(id) {
   if (!state.modalStack.includes(id)) {
     state.modalStack.push(id);
@@ -311,6 +330,7 @@ function openModal(id) {
   pushModalHistory();
   $(id).classList.remove('hidden');
   if (id === 'modalSettings') {
+    syncSettingsFormFromPrefs();
     updateAuthUI();
   }
 }
@@ -553,11 +573,12 @@ function loadLocalData() {
     if (rawPrefs) {
       state.prefs = { ...state.prefs, ...JSON.parse(rawPrefs) };
     } else {
-      const legacy = localStorage.getItem('delights_chords_prefs_v1');
-      if (legacy) {
-        const parsedLegacy = JSON.parse(legacy);
+      // Migrate previous prefs while keeping 3-second countdown OFF by default
+      const legacyRaw = localStorage.getItem('delights_chords_prefs_v2') || localStorage.getItem('delights_chords_prefs_v1');
+      if (legacyRaw) {
+        const parsedLegacy = JSON.parse(legacyRaw);
         if (parsedLegacy.fontSize) state.prefs.fontSize = parsedLegacy.fontSize;
-        if (typeof parsedLegacy.countdown === 'boolean') state.prefs.countdown = parsedLegacy.countdown;
+        if (typeof parsedLegacy.showChordsBar === 'boolean') state.prefs.showChordsBar = parsedLegacy.showChordsBar;
         if (typeof parsedLegacy.capoTranspose === 'boolean') state.prefs.capoTranspose = parsedLegacy.capoTranspose;
       }
       savePrefs();
@@ -578,9 +599,7 @@ function loadLocalData() {
   }
 
   applyFontSize();
-  $('prefShowChordsBar').checked = Boolean(state.prefs.showChordsBar);
-  $('prefCountdown').checked = Boolean(state.prefs.countdown);
-  $('prefCapoTranspose').checked = Boolean(state.prefs.capoTranspose);
+  syncSettingsFormFromPrefs();
 }
 
 function loadCachedUserSongs() {
@@ -1624,7 +1643,7 @@ async function loadSharedSongFromUrl(params = new URLSearchParams(window.locatio
 // 6. VIEW NAVIGATION, BOTTOM TABS & HISTORY
 // ============================================================
 function isMainTabView(viewName = state.view) {
-  return viewName === 'library' || viewName === 'tuner' || viewName === 'metronome';
+  return viewName === 'library' || viewName === 'chords' || viewName === 'tuner' || viewName === 'metronome';
 }
 
 function updateBottomNavUI() {
@@ -1635,13 +1654,15 @@ function updateBottomNavUI() {
   $('countPersonal').textContent = isSignedIn() ? String(state.personalSongs.length) : '0';
 
   const activeNav =
-    state.view === 'tuner' ? 'tuner'
-      : state.view === 'metronome' ? 'metronome'
-        : (state.activeSource === 'personal' ? 'personal' : 'library');
+    state.view === 'chords' ? 'chords'
+      : state.view === 'tuner' ? 'tuner'
+        : state.view === 'metronome' ? 'metronome'
+          : (state.activeSource === 'personal' ? 'personal' : 'library');
 
   const items = [
     ['navLibrary', 'library'],
     ['navPersonal', 'personal'],
+    ['navChords', 'chords'],
     ['navTuner', 'tuner'],
     ['navMetronome', 'metronome']
   ];
@@ -1684,14 +1705,22 @@ function setView(viewName, options = {}) {
     stopTuner();
   }
 
+  // Apply deferred auto-update reload safely once user leaves the editor
+  if (state.view === 'editor' && viewName !== 'editor' && state.pendingAppReload) {
+    window.location.reload();
+    return;
+  }
+
   state.view = viewName;
 
   $('viewLibrary').classList.toggle('hidden', viewName !== 'library');
   $('viewSong').classList.toggle('hidden', viewName !== 'song');
   $('viewEditor').classList.toggle('hidden', viewName !== 'editor');
+  $('viewChords').classList.toggle('hidden', viewName !== 'chords');
   $('viewTuner').classList.toggle('hidden', viewName !== 'tuner');
   $('viewMetronome').classList.toggle('hidden', viewName !== 'metronome');
 
+  setWakeLockHolder('songView', viewName === 'song' && Boolean(state.prefs.keepAwake));
   updateHeaderActions();
   updateBottomNavUI();
 
@@ -1700,6 +1729,10 @@ function setView(viewName, options = {}) {
     $('headerTitle').textContent = 'Delights Chords';
     if (!preserveQuery) clearUrlQueryIfPresent();
     renderLibrary();
+  } else if (viewName === 'chords') {
+    $('headerTitle').textContent = 'Delights Chords';
+    if (!preserveQuery) clearUrlQueryIfPresent();
+    renderChordsLibrary();
   } else if (viewName === 'tuner' || viewName === 'metronome') {
     $('headerTitle').textContent = 'Delights Chords';
     if (!preserveQuery) clearUrlQueryIfPresent();
@@ -1716,7 +1749,7 @@ function setView(viewName, options = {}) {
 }
 
 function navigateToMainTab(tabKey) {
-  if (tabKey === 'tuner' || tabKey === 'metronome') {
+  if (tabKey === 'chords' || tabKey === 'tuner' || tabKey === 'metronome') {
     history.replaceState({ view: tabKey }, '', window.location.pathname);
     setView(tabKey);
     return;
@@ -1941,6 +1974,89 @@ function renderLibrary() {
 }
 
 // ============================================================
+// 7B. CHORDS LIBRARY TAB
+// ============================================================
+function renderChordRootButtons() {
+  const row = $('chordRootRow');
+  if (!row) return;
+  row.innerHTML = CHORD_ROOTS.map(r => `
+    <button type="button" class="chord-root-btn${state.chordLibRoot === r ? ' active' : ''}" data-chord-root="${escapeHtml(r)}">${escapeHtml(r)}</button>
+  `).join('');
+}
+
+function renderChordsLibrary() {
+  const grid = $('chordLibGrid');
+  const emptyEl = $('chordLibEmpty');
+  const countEl = $('chordLibCount');
+  if (!grid) return;
+
+  const isSearching = Boolean(state.chordLibSearch.trim());
+  const inKeyMode = !isSearching && state.chordLibCat === 'inKey';
+
+  $('chordRootRow')?.querySelectorAll('[data-chord-root]').forEach(btn => {
+    btn.classList.toggle('active', !isSearching && btn.dataset.chordRoot === state.chordLibRoot);
+  });
+
+  $('chordCatRow')?.querySelectorAll('[data-chord-cat]').forEach(btn => {
+    btn.classList.toggle('active', !isSearching && btn.dataset.chordCat === state.chordLibCat);
+  });
+
+  $('chordInKeyBar')?.classList.toggle('hidden', !inKeyMode);
+  if (inKeyMode) {
+    const qualLabel = state.chordLibKeyQual === 'minor' ? 'Minor' : 'Major';
+    $('chordInKeyLabel').textContent = `Chords in Key of ${state.chordLibRoot} ${qualLabel}`;
+    $('btnKeyMaj')?.classList.toggle('active', state.chordLibKeyQual === 'major');
+    $('btnKeyMin')?.classList.toggle('active', state.chordLibKeyQual === 'minor');
+  }
+
+  const keySymbol = state.chordLibRoot + (state.chordLibKeyQual === 'minor' ? 'm' : '');
+  const keyChords = inKeyMode ? getChordsForKey(keySymbol) : null;
+
+  const list = getChordsLibraryList({
+    root: state.chordLibRoot,
+    category: state.chordLibCat,
+    search: state.chordLibSearch,
+    keyChords
+  });
+
+  if (!list.length) {
+    grid.innerHTML = '';
+    countEl.textContent = '';
+    emptyEl?.classList.remove('hidden');
+    return;
+  }
+
+  emptyEl?.classList.add('hidden');
+
+  if (isSearching) {
+    countEl.textContent = `${list.length} matching chord${list.length === 1 ? '' : 's'}`;
+  } else if (inKeyMode) {
+    const qualLabel = state.chordLibKeyQual === 'minor' ? 'Minor' : 'Major';
+    countEl.textContent = `${list.length} chords in Key of ${state.chordLibRoot} ${qualLabel}`;
+  } else {
+    const catLabels = { common: 'Common', extended: 'Extended', slash: 'Slash', all: 'All' };
+    countEl.textContent = `${list.length} chord${list.length === 1 ? '' : 's'} in ${state.chordLibRoot} • ${catLabels[state.chordLibCat] || 'All'}`;
+  }
+
+  const leftHanded = Boolean(state.prefs.leftHanded);
+  grid.innerHTML = list.map(item => {
+    const svg = item.positions.length
+      ? renderChordSvg(item.positions[0], { compact: true, leftHanded, width: 92, height: 100 })
+      : renderUnknownChordSvg(item.name, { compact: true, width: 92, height: 100 });
+    const shapeLabel = item.voicingCount === 1 ? '1 shape' : `${item.voicingCount} shapes`;
+    return `
+      <div class="chord-lib-card" role="button" tabindex="0" data-chord="${escapeHtml(item.name)}">
+        <div class="chord-lib-card-head">
+          <span class="chord-lib-name">${escapeHtml(item.name)}</span>
+          <span class="chord-lib-shapes">${shapeLabel}</span>
+        </div>
+        ${svg}
+      </div>
+    `;
+  }).join('');
+}
+
+// ============================================================
 // 8. SONG PERFORMANCE VIEW
 // ============================================================
 function syncSongBpmChipUI() {
@@ -2110,11 +2226,12 @@ function renderChordsUsedStrip(chords) {
     return;
   }
 
+  const leftHanded = Boolean(state.prefs.leftHanded);
   strip.classList.remove('hidden');
   strip.innerHTML = chords.map(name => {
     const { positions } = getChordPositions(name);
     const svg = positions.length
-      ? renderChordSvg(positions[0], { compact: true })
+      ? renderChordSvg(positions[0], { compact: true, leftHanded })
       : renderUnknownChordSvg(name, { compact: true });
     return `
       <div class="chord-strip-card" role="button" tabindex="0" data-chord="${escapeHtml(name)}">
@@ -2154,7 +2271,10 @@ function renderChordModalVoicing() {
 
   const idx = ((state.modalVoicingIndex % list.length) + list.length) % list.length;
   state.modalVoicingIndex = idx;
-  box.innerHTML = renderChordSvg(list[idx], { compact: false });
+  box.innerHTML = renderChordSvg(list[idx], {
+    compact: false,
+    leftHanded: Boolean(state.prefs.leftHanded)
+  });
   counter.textContent = `${idx + 1} / ${list.length}`;
   $('btnVoicingPrev').disabled = list.length <= 1;
   $('btnVoicingNext').disabled = list.length <= 1;
@@ -3037,7 +3157,7 @@ function bindEvents() {
 
   $('btnSettings').addEventListener('click', () => openModal('modalSettings'));
 
-  // Bottom Navigation Tabs (Library | My Songs | Tuner | Metronome)
+  // Bottom Navigation Tabs (Library | My Songs | Chords | Tuner | Metronome)
   $('bottomNav').addEventListener('click', e => {
     const btn = e.target.closest('[data-nav]');
     if (!btn) return;
@@ -3122,10 +3242,73 @@ function bindEvents() {
     if (song) openSong(song, false);
   });
 
-  // Song Meta Chips -> Toggle Metronome (BPM) & Tuner Preset Shortcut (Tuning)
+  // Chords Library controls
+  $('chordSearchInput').addEventListener('input', e => {
+    state.chordLibSearch = e.target.value;
+    $('btnClearChordSearch').classList.toggle('hidden', !state.chordLibSearch);
+    renderChordsLibrary();
+  });
+
+  $('btnClearChordSearch').addEventListener('click', () => {
+    state.chordLibSearch = '';
+    $('chordSearchInput').value = '';
+    $('btnClearChordSearch').classList.add('hidden');
+    renderChordsLibrary();
+  });
+
+  $('chordRootRow').addEventListener('click', e => {
+    const btn = e.target.closest('[data-chord-root]');
+    if (!btn) return;
+    btn.blur();
+    state.chordLibRoot = btn.dataset.chordRoot;
+    if (state.chordLibSearch) {
+      state.chordLibSearch = '';
+      $('chordSearchInput').value = '';
+      $('btnClearChordSearch').classList.add('hidden');
+    }
+    renderChordsLibrary();
+  });
+
+  $('chordCatRow').addEventListener('click', e => {
+    const btn = e.target.closest('[data-chord-cat]');
+    if (!btn) return;
+    btn.blur();
+    state.chordLibCat = btn.dataset.chordCat;
+    if (state.chordLibSearch) {
+      state.chordLibSearch = '';
+      $('chordSearchInput').value = '';
+      $('btnClearChordSearch').classList.add('hidden');
+    }
+    renderChordsLibrary();
+  });
+
+  $('chordInKeyBar').addEventListener('click', e => {
+    const btn = e.target.closest('[data-key-qual]');
+    if (!btn) return;
+    btn.blur();
+    state.chordLibKeyQual = btn.dataset.keyQual === 'minor' ? 'minor' : 'major';
+    renderChordsLibrary();
+  });
+
+  $('chordLibGrid').addEventListener('click', e => {
+    const card = e.target.closest('[data-chord]');
+    if (!card) return;
+    openChordModal(card.dataset.chord);
+  });
+
+  $('chordLibGrid').addEventListener('keydown', e => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const card = e.target.closest('[data-chord]');
+    if (!card) return;
+    e.preventDefault();
+    openChordModal(card.dataset.chord);
+  });
+
+  // Song Meta Chips -> Clean Toggle Metronome (BPM) & Tuner Preset Shortcut (Tuning)
   $('songMetaRow').addEventListener('click', e => {
     const bpmBtn = e.target.closest('[data-open-bpm]');
     if (bpmBtn) {
+      bpmBtn.blur();
       const bpm = Number(bpmBtn.dataset.openBpm);
       if (!Number.isFinite(bpm)) return;
 
@@ -3145,6 +3328,7 @@ function bindEvents() {
 
     const tuningBtn = e.target.closest('[data-open-tuning]');
     if (tuningBtn) {
+      tuningBtn.blur();
       const presetKey = tuningBtn.dataset.openTuning;
       if (!presetKey || !TUNING_PRESETS[presetKey]) return;
       stopAutoScroll({ stopMetro: state.songBpmMetroActive });
@@ -3354,7 +3538,7 @@ function bindEvents() {
     if (nextMode === 'sound') {
       showToast('Mic Sound: scrolls while you play, pauses when silent');
     } else if (nextMode === 'chord') {
-      showToast('Mic Chord (Beta): listens for chord changes to scroll');
+      showToast('Mic Chord (Beta): follows each chord in order');
     }
   });
 
@@ -3608,7 +3792,6 @@ function bindEvents() {
       history.go(-steps);
     } catch (err) {
       console.error('Delete song error:', err);
-      // Pop deferred confirm modal history entry cleanly on error
       state.ignoreNextPop = true;
       history.back();
       showToast(`Delete failed: ${err?.code || err?.message || 'Permission denied'}`);
@@ -3674,6 +3857,11 @@ function bindEvents() {
       state.editorSnapshot = '';
       state.activeSource = targetDest;
       showToast(existing ? 'Song updated' : 'Added to My Songs');
+
+      if (state.pendingAppReload) {
+        window.location.reload();
+        return;
+      }
 
       if (existing && state.historyDepth > 0) {
         state.openSongAfterPop = saved;
@@ -3802,23 +3990,31 @@ function bindEvents() {
     showToast('Signed out');
   });
 
-  $('prefShowChordsBar').addEventListener('change', e => {
-    state.prefs.showChordsBar = e.target.checked;
+  // Save Performance & Display Settings button
+  $('btnSaveSettings').addEventListener('click', () => {
+    state.prefs.showChordsBar = Boolean($('prefShowChordsBar').checked);
+    state.prefs.countdown = Boolean($('prefCountdown').checked);
+    state.prefs.capoTranspose = Boolean($('prefCapoTranspose').checked);
+    state.prefs.keepAwake = Boolean($('prefKeepAwake').checked);
+    state.prefs.leftHanded = Boolean($('prefLeftHanded').checked);
     savePrefs();
-  });
 
-  $('prefCountdown').addEventListener('change', e => {
-    state.prefs.countdown = e.target.checked;
-    savePrefs();
-  });
+    setWakeLockHolder('songView', state.view === 'song' && state.prefs.keepAwake);
 
-  $('prefCapoTranspose').addEventListener('change', e => {
-    state.prefs.capoTranspose = e.target.checked;
-    savePrefs();
     if (state.view === 'song') {
+      state.showChordsBar = state.prefs.showChordsBar;
       const active = getActiveSong();
       if (active) renderSongView(active, false);
+    } else if (state.view === 'chords') {
+      renderChordsLibrary();
     }
+
+    if (!$('modalChord').classList.contains('hidden')) {
+      renderChordModalVoicing();
+    }
+
+    showToast('Settings saved');
+    closeModal('modalSettings');
   });
 
   // Personal Backup
@@ -3939,7 +4135,7 @@ function bindEvents() {
       const song = e.state?.editingSongId ? getSongById(e.state.editingSongId, e.state.source || null) : null;
       openEditor(song, { pushHistory: false });
       return;
-    } else if (target === 'tuner' || target === 'metronome') {
+    } else if (target === 'chords' || target === 'tuner' || target === 'metronome') {
       state.sharedSong = null;
       setView(target);
       return;
@@ -3972,9 +4168,15 @@ function bindEvents() {
 
     if (!isFullDatabaseLoaded()) {
       loadChordDatabase().then(loaded => {
-        if (loaded && state.view === 'song') {
+        if (!loaded) return;
+        if (state.view === 'song') {
           const active = getActiveSong();
           if (active) renderSongView(active, false);
+        } else if (state.view === 'chords') {
+          renderChordsLibrary();
+        }
+        if (!$('modalChord').classList.contains('hidden')) {
+          openChordModal(state.modalChordName);
         }
       });
     }
@@ -3990,7 +4192,7 @@ function bindEvents() {
 }
 
 // ============================================================
-// 15. SERVICE WORKER & BOOTSTRAP
+// 15. SERVICE WORKER AUTO-UPDATE & BOOTSTRAP
 // ============================================================
 function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
@@ -4001,7 +4203,8 @@ function registerServiceWorker() {
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!hadController || reloading) return;
     if (isEditorDirty()) {
-      showToast('App updated — save and reload for latest version');
+      state.pendingAppReload = true;
+      showToast('Update ready — will apply automatically after you save');
       return;
     }
     reloading = true;
@@ -4010,7 +4213,27 @@ function registerServiceWorker() {
 
   navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(reg => {
     state.swRegistration = reg;
+
+    // Activate any waiting update immediately
+    if (reg.waiting) {
+      reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+    }
+    reg.addEventListener('updatefound', () => {
+      const installing = reg.installing;
+      if (!installing) return;
+      installing.addEventListener('statechange', () => {
+        if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+          installing.postMessage({ type: 'SKIP_WAITING' });
+        }
+      });
+    });
+
     reg.update().catch(() => {});
+
+    // Periodically check for updates in the background while open
+    setInterval(() => {
+      if (navigator.onLine) reg.update().catch(() => {});
+    }, 30 * 60 * 1000);
   }).catch(err => console.warn('SW registration skipped:', err));
 }
 
@@ -4024,6 +4247,7 @@ async function init() {
   state.loadingSharedLink = hasInitialLink;
 
   loadLocalData();
+  renderChordRootButtons();
   renderTabFretKeypad();
   initTabBuilderGrid(16);
   updateTabStackButtonUI();
@@ -4059,9 +4283,17 @@ async function init() {
   setView('library', { preserveQuery: hasInitialLink });
 
   loadChordDatabase().then(loaded => {
-    if (loaded && state.view === 'song') {
+    if (!loaded) return;
+    if (state.view === 'song') {
       const active = getActiveSong();
       if (active) renderSongView(active, false);
+    } else if (state.view === 'chords') {
+      renderChordsLibrary();
+    }
+    if (!$('modalChord').classList.contains('hidden')) {
+      const info = getChordPositions(state.modalChordName);
+      state.modalPositions = info.positions;
+      renderChordModalVoicing();
     }
   });
 

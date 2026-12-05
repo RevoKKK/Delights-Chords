@@ -1,4 +1,4 @@
-const CACHE_NAME = 'delights-chords-v0.0.1';
+const CACHE_NAME = 'delights-chords-v0.0.2';
 const SDK_CACHE_NAME = 'delights-chords-sdk-11.0.2';
 
 const CORE_ASSETS = [
@@ -41,6 +41,12 @@ function getCacheablePathSet() {
     )
   );
 }
+
+self.addEventListener('message', event => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
@@ -136,7 +142,7 @@ self.addEventListener('fetch', event => {
   const base = getScopeBase();
   const swPath = new URL('./sw.js', base).pathname;
 
-  // Always let the service worker script bypass cache for clean update checks
+  // Always let the service worker script bypass cache for clean auto-update checks
   if (url.pathname === swPath) return;
 
   // Navigation requests (including ?lib=... and ?u=...&s=... share links):

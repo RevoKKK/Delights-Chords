@@ -33,13 +33,14 @@ const audioState = {
   lastLoudTs: 0,
   noiseFloor: 0.008,
 
-  // Chord-follow state
+  // Chord-by-chord sequential follow state
   container: null,
   pitchOffset: 0,
-  lineTargets: [], // [{ el, chords: [{ name, vec }] }]
+  chordSteps: [], // [{ chordEl, lineEl, name, vec }]
   uniqueTemplates: [], // [{ name, vec }]
-  currentLineIdx: -1,
+  currentStepIdx: -1,
   activeLineEl: null,
+  activeChordEl: null,
   lastAdvanceTs: 0,
   manualPauseUntil: 0,
   candidateKey: '',
@@ -179,24 +180,31 @@ function computeRms(timeBuf) {
   return Math.sqrt(sum / timeBuf.length);
 }
 
-function clearActiveLineHighlight() {
+function clearActiveHighlights() {
   if (audioState.activeLineEl) {
     audioState.activeLineEl.classList.remove('audio-active');
     audioState.activeLineEl = null;
   }
+  if (audioState.activeChordEl) {
+    audioState.activeChordEl.classList.remove('audio-chord-active');
+    audioState.activeChordEl = null;
+  }
 }
 
-function setActiveLine(idx, shouldScroll = true) {
-  if (idx < 0 || idx >= audioState.lineTargets.length) return;
-  clearActiveLineHighlight();
+function setActiveStep(idx, shouldScroll = true) {
+  if (idx < 0 || idx >= audioState.chordSteps.length) return;
+  const prevLineEl = audioState.activeLineEl;
+  clearActiveHighlights();
 
-  const target = audioState.lineTargets[idx];
-  audioState.currentLineIdx = idx;
-  audioState.activeLineEl = target.el;
-  target.el.classList.add('audio-active');
+  const step = audioState.chordSteps[idx];
+  audioState.currentStepIdx = idx;
+  audioState.activeLineEl = step.lineEl;
+  audioState.activeChordEl = step.chordEl;
+  step.lineEl.classList.add('audio-active');
+  step.chordEl.classList.add('audio-chord-active');
 
-  if (shouldScroll) {
-    const rect = target.el.getBoundingClientRect();
+  if (shouldScroll && step.lineEl !== prevLineEl) {
+    const rect = step.lineEl.getBoundingClientRect();
     const desiredTop = Math.round(window.innerHeight * 0.28);
     const delta = rect.top - desiredTop;
     if (Math.abs(delta) > 22) {
@@ -205,93 +213,76 @@ function setActiveLine(idx, shouldScroll = true) {
   }
 }
 
-function syncLineIndexToViewport() {
-  if (!audioState.lineTargets.length) {
-    audioState.currentLineIdx = -1;
+function syncStepIndexToViewport() {
+  if (!audioState.chordSteps.length) {
+    audioState.currentStepIdx = -1;
     return;
   }
   const anchorY = window.innerHeight * 0.30;
   let bestIdx = 0;
   let bestDist = Infinity;
+  let seenLine = null;
 
-  for (let i = 0; i < audioState.lineTargets.length; i++) {
-    const rect = audioState.lineTargets[i].el.getBoundingClientRect();
+  for (let i = 0; i < audioState.chordSteps.length; i++) {
+    const lineEl = audioState.chordSteps[i].lineEl;
+    if (lineEl === seenLine) continue;
+    seenLine = lineEl;
+
+    const rect = lineEl.getBoundingClientRect();
     const dist = Math.abs(rect.top - anchorY);
     if (dist < bestDist) {
       bestDist = dist;
       bestIdx = i;
     }
   }
-  audioState.currentLineIdx = bestIdx;
+  audioState.currentStepIdx = bestIdx;
 }
 
 export function refreshAudioScrollTargets(container = audioState.container, pitchOffset = audioState.pitchOffset) {
   audioState.container = container;
   audioState.pitchOffset = Number(pitchOffset) || 0;
-  clearActiveLineHighlight();
+  clearActiveHighlights();
 
-  const targets = [];
+  const steps = [];
   const templateMap = new Map();
 
   if (container) {
     const lineEls = container.querySelectorAll('.song-line');
-    lineEls.forEach(el => {
-      const chordEls = el.querySelectorAll('[data-chord]');
-      if (!chordEls.length) return;
+    lineEls.forEach(lineEl => {
+      const chordEls = lineEl.querySelectorAll('[data-chord]');
+      chordEls.forEach(chordEl => {
+        const name = (chordEl.dataset.chord || '').trim();
+        if (!name) return;
 
-      const lineChords = [];
-      const seenInLine = new Set();
-
-      chordEls.forEach(cEl => {
-        const name = (cEl.dataset.chord || '').trim();
-        if (!name || seenInLine.has(name)) return;
         let vec = templateMap.get(name);
         if (!vec) {
           vec = buildChordTemplate(name, audioState.pitchOffset);
           if (!vec) return;
           templateMap.set(name, vec);
         }
-        seenInLine.add(name);
-        lineChords.push({ name, vec });
+        steps.push({ chordEl, lineEl, name, vec });
       });
-
-      if (lineChords.length) {
-        targets.push({ el, chords: lineChords });
-      }
     });
   }
 
-  audioState.lineTargets = targets;
+  audioState.chordSteps = steps;
   audioState.uniqueTemplates = Array.from(templateMap.entries()).map(([name, vec]) => ({ name, vec }));
 
-  if (audioState.running && audioState.mode === 'chord' && targets.length) {
-    syncLineIndexToViewport();
-    setActiveLine(audioState.currentLineIdx, false);
+  if (audioState.running && audioState.mode === 'chord' && steps.length) {
+    syncStepIndexToViewport();
+    setActiveStep(audioState.currentStepIdx, false);
   } else {
-    audioState.currentLineIdx = -1;
+    audioState.currentStepIdx = -1;
   }
 }
 
 export function notifyAudioManualScroll() {
   if (!audioState.running) return;
   audioState.manualPauseUntil = performance.now() + 1400;
-  if (audioState.mode === 'chord' && audioState.lineTargets.length) {
-    syncLineIndexToViewport();
-    setActiveLine(audioState.currentLineIdx, false);
+  if (audioState.mode === 'chord' && audioState.chordSteps.length) {
+    syncStepIndexToViewport();
+    setActiveStep(audioState.currentStepIdx, false);
   }
-}
-
-function scoreLineBestChord(lineTarget, chroma) {
-  let bestScore = -1;
-  let bestName = '';
-  for (const ch of lineTarget.chords) {
-    const s = cosineSimilarity(chroma, ch.vec);
-    if (s > bestScore) {
-      bestScore = s;
-      bestName = ch.name;
-    }
-  }
-  return { score: bestScore, name: bestName };
 }
 
 function getBestOverallChord(chroma) {
@@ -361,50 +352,36 @@ function processChordFrame(ts, rms) {
     audioState.onStatus({ text: `🎸 ${detectedLabel}`, state: 'listening' });
   }
 
-  if (!audioState.lineTargets.length) return;
+  if (!audioState.chordSteps.length) return;
 
-  const curIdx = Math.max(0, audioState.currentLineIdx);
-  const curTarget = audioState.lineTargets[curIdx];
-  const next1 = audioState.lineTargets[curIdx + 1];
-  const next2 = audioState.lineTargets[curIdx + 2];
+  // Strict sequential tracking: only advance one chord at a time (never skip chords or lines)
+  const curIdx = Math.max(0, audioState.currentStepIdx);
+  const curStep = audioState.chordSteps[curIdx];
+  const nextStep = audioState.chordSteps[curIdx + 1];
+  if (!nextStep) return;
 
-  if (!next1) return;
-
-  const curMatch = scoreLineBestChord(curTarget, chroma);
-  const next1Match = scoreLineBestChord(next1, chroma);
-  const next2Match = next2 ? scoreLineBestChord(next2, chroma) : { score: -1, name: '' };
-
+  const curScore = cosineSimilarity(chroma, curStep.vec);
+  const nextScore = cosineSimilarity(chroma, nextStep.vec);
   const elapsed = ts - audioState.lastAdvanceTs;
-  let candidateIdx = -1;
-  let candidateName = '';
+  const sameChord = curStep.name === nextStep.name;
 
-  // Prefer advancing to next1 when it clearly beats current line (or after dwell time on same chord)
-  const sharesSameChord = curTarget.chords.some(c => c.name === next1Match.name);
-  if (next1Match.score >= 0.77) {
-    if (!sharesSameChord && next1Match.score >= curMatch.score + 0.05 && elapsed >= 950) {
-      candidateIdx = curIdx + 1;
-      candidateName = next1Match.name;
-    } else if (sharesSameChord && elapsed >= 2800 && next1Match.score >= 0.82) {
-      candidateIdx = curIdx + 1;
-      candidateName = next1Match.name;
+  let shouldConsiderNext = false;
+  let requiredHits = 4;
+
+  if (!sameChord) {
+    if (nextScore >= 0.76 && nextScore >= curScore + 0.05 && elapsed >= 550) {
+      shouldConsiderNext = true;
+      requiredHits = 4;
+    }
+  } else {
+    if (nextScore >= 0.80 && elapsed >= 2600) {
+      shouldConsiderNext = true;
+      requiredHits = 5;
     }
   }
 
-  // Allow skipping ahead by 1 line only on strong match
-  if (
-    candidateIdx === -1 &&
-    next2 &&
-    next2Match.score >= 0.83 &&
-    next2Match.score >= curMatch.score + 0.09 &&
-    next2Match.score >= next1Match.score + 0.05 &&
-    elapsed >= 1500
-  ) {
-    candidateIdx = curIdx + 2;
-    candidateName = next2Match.name;
-  }
-
-  if (candidateIdx !== -1) {
-    const key = `${candidateIdx}:${candidateName}`;
+  if (shouldConsiderNext) {
+    const key = `${curIdx + 1}:${nextStep.name}`;
     if (audioState.candidateKey === key) {
       audioState.candidateHits++;
     } else {
@@ -412,13 +389,13 @@ function processChordFrame(ts, rms) {
       audioState.candidateHits = 1;
     }
 
-    // Confirm across 4 consecutive frames (~260 ms) to ignore transient strums/noise
-    if (audioState.candidateHits >= 4) {
+    // Confirm across consecutive frames (~260–325 ms) to ignore transient strums/noise
+    if (audioState.candidateHits >= requiredHits) {
       audioState.candidateHits = 0;
       audioState.candidateKey = '';
       audioState.lastAdvanceTs = ts;
-      setActiveLine(candidateIdx, true);
-      audioState.onStatus({ text: `🎸 ${candidateName}`, state: 'active-match' });
+      setActiveStep(curIdx + 1, true);
+      audioState.onStatus({ text: `🎸 ${nextStep.name}`, state: 'active-match' });
     }
   } else {
     audioState.candidateHits = 0;
@@ -473,8 +450,8 @@ export async function startAudioScroll({
   let activeMode = requestedMode;
 
   refreshAudioScrollTargets(container, pitchOffset);
-  if (activeMode === 'chord' && audioState.lineTargets.length < 2) {
-    onToast('No chord lines found — switched to Mic Sound mode');
+  if (activeMode === 'chord' && audioState.chordSteps.length < 2) {
+    onToast('Not enough chords found — switched to Mic Sound mode');
     activeMode = 'sound';
   }
 
@@ -487,7 +464,6 @@ export async function startAudioScroll({
       }
     });
 
-    // If stopAudioScroll() or another start occurred while waiting for permission, release stream
     if (mySeq !== audioState.startSeq) {
       stream.getTracks().forEach(t => t.stop());
       return false;
@@ -533,8 +509,8 @@ export async function startAudioScroll({
     }
 
     if (activeMode === 'chord') {
-      syncLineIndexToViewport();
-      setActiveLine(audioState.currentLineIdx, false);
+      syncStepIndexToViewport();
+      setActiveStep(audioState.currentStepIdx, false);
       onStatus({ text: '🎤 Listen…', state: 'listening' });
     } else {
       onSoundActivity(false);
@@ -578,13 +554,13 @@ export function stopAudioScroll() {
   audioState.timeBuf = null;
   audioState.freqBuf = null;
   audioState.soundActive = false;
-  audioState.currentLineIdx = -1;
+  audioState.currentStepIdx = -1;
   audioState.lastAdvanceTs = 0;
   audioState.candidateHits = 0;
   audioState.candidateKey = '';
   audioState.lastShownChord = '';
 
-  clearActiveLineHighlight();
+  clearActiveHighlights();
 
   if (wasRunning) {
     audioState.onSoundActivity(false);

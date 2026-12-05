@@ -1,6 +1,13 @@
 let fullDb = null;
 let dbLoadPromise = null;
 
+export const CHORD_ROOTS = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+
+const COMMON_SUFFIX_ORDER = [
+  'major', 'minor', '7', 'maj7', 'm7', 'sus2', 'sus4', 'add9', '5', '6', 'dim', 'aug'
+];
+const COMMON_SUFFIX_SET = new Set(COMMON_SUFFIX_ORDER);
+
 const DB_KEY_MAP = {
   'C': 'C', 'B#': 'C',
   'C#': 'Csharp', 'Db': 'Csharp',
@@ -239,6 +246,18 @@ function isMinorSuffix(suffix) {
     && !suffix.startsWith('maj');
 }
 
+function getChordCategory(suffix) {
+  if (String(suffix).includes('/')) return 'slash';
+  if (COMMON_SUFFIX_SET.has(suffix)) return 'common';
+  return 'extended';
+}
+
+function formatChordDisplayName(root, suffix) {
+  if (suffix === 'major') return root;
+  if (suffix === 'minor') return `${root}m`;
+  return `${root}${suffix}`;
+}
+
 function findInFullDb(root, rawSuffix, bass) {
   if (!fullDb || !fullDb.chords) return null;
   const dbKey = DB_KEY_MAP[root];
@@ -327,8 +346,168 @@ export function getChordPositions(chordName) {
   return { name: clean, positions: [], simplified: false };
 }
 
+function getCatalogEntriesForRoot(root) {
+  const canonicalRoot = FALLBACK_ROOT_MAP[root] || 'C';
+  const dbKey = DB_KEY_MAP[canonicalRoot];
+
+  if (fullDb && fullDb.chords && Array.isArray(fullDb.chords[dbKey])) {
+    return fullDb.chords[dbKey]
+      .filter(entry => Array.isArray(entry.positions) && entry.positions.length > 0)
+      .map(entry => {
+        const positions = entry.positions.map(normalizePosition);
+        return {
+          name: formatChordDisplayName(canonicalRoot, entry.suffix),
+          root: canonicalRoot,
+          suffix: entry.suffix,
+          category: getChordCategory(entry.suffix),
+          positions,
+          voicingCount: positions.length,
+          simplified: false
+        };
+      });
+  }
+
+  // Fallback list when guitar.json has not loaded yet
+  const items = [];
+  for (const [name, rawPositions] of Object.entries(FALLBACK_CHORDS)) {
+    const parsed = splitChordSymbol(name);
+    if (!parsed || (FALLBACK_ROOT_MAP[parsed.root] || parsed.root) !== canonicalRoot) continue;
+    const baseSuffix = normalizeSuffix(parsed.rawSuffix);
+    const fullSuffix = parsed.bass
+      ? `${baseSuffix === 'major' ? '' : (baseSuffix === 'minor' ? 'm' : baseSuffix)}/${parsed.bass}`
+      : baseSuffix;
+    const positions = rawPositions.map(normalizePosition);
+    items.push({
+      name,
+      root: canonicalRoot,
+      suffix: fullSuffix,
+      category: getChordCategory(fullSuffix),
+      positions,
+      voicingCount: positions.length,
+      simplified: false
+    });
+  }
+  return items;
+}
+
+export function getChordsLibraryList({
+  root = 'C',
+  category = 'common',
+  search = '',
+  keyChords = null
+} = {}) {
+  const q = String(search || '').trim();
+
+  // 1. Instant global chord search across all 12 keys
+  if (q) {
+    const qLower = q.toLowerCase();
+    const results = [];
+    const seen = new Set();
+
+    // Direct lookup first (handles enharmonic inputs like Db, G#, D#m7, Fmaj7)
+    const directParsed = splitChordSymbol(q.charAt(0).toUpperCase() + q.slice(1));
+    if (directParsed) {
+      const normalizedInput = directParsed.root + directParsed.rawSuffix + (directParsed.bass ? `/${directParsed.bass}` : '');
+      const hit = getChordPositions(normalizedInput);
+      if (hit.positions.length && !hit.simplified) {
+        const suffix = normalizeSuffix(directParsed.rawSuffix) + (directParsed.bass ? `/${directParsed.bass}` : '');
+        results.push({
+          name: normalizedInput,
+          root: FALLBACK_ROOT_MAP[directParsed.root] || directParsed.root,
+          suffix,
+          category: getChordCategory(suffix),
+          positions: hit.positions,
+          voicingCount: hit.positions.length,
+          simplified: false
+        });
+        seen.add(normalizedInput.toLowerCase());
+      }
+    }
+
+    const prefixMatches = [];
+    const containsMatches = [];
+
+    for (const r of CHORD_ROOTS) {
+      for (const item of getCatalogEntriesForRoot(r)) {
+        const lower = item.name.toLowerCase();
+        if (seen.has(lower)) continue;
+        if (lower.startsWith(qLower)) {
+          seen.add(lower);
+          prefixMatches.push(item);
+        } else if (lower.includes(qLower)) {
+          seen.add(lower);
+          containsMatches.push(item);
+        }
+      }
+    }
+
+    const sortByMusicalPriority = (a, b) => {
+      const aCommon = COMMON_SUFFIX_SET.has(a.suffix) ? 0 : 1;
+      const bCommon = COMMON_SUFFIX_SET.has(b.suffix) ? 0 : 1;
+      if (aCommon !== bCommon) return aCommon - bCommon;
+      return a.name.length - b.name.length || a.name.localeCompare(b.name);
+    };
+
+    prefixMatches.sort(sortByMusicalPriority);
+    containsMatches.sort(sortByMusicalPriority);
+
+    return [...results, ...prefixMatches, ...containsMatches].slice(0, 60);
+  }
+
+  // 2. Diatonic "In Key" family view
+  if (category === 'inKey' && Array.isArray(keyChords)) {
+    const seen = new Set();
+    const list = [];
+    for (const chordName of keyChords) {
+      const clean = String(chordName || '').trim();
+      if (!clean || seen.has(clean)) continue;
+      seen.add(clean);
+      const hit = getChordPositions(clean);
+      if (!hit.positions.length) continue;
+      list.push({
+        name: clean,
+        root,
+        suffix: '',
+        category: 'inKey',
+        positions: hit.positions,
+        voicingCount: hit.positions.length,
+        simplified: hit.simplified
+      });
+    }
+    return list;
+  }
+
+  // 3. Browse by root & category ('common' | 'extended' | 'slash' | 'all')
+  const entries = getCatalogEntriesForRoot(root);
+
+  if (category === 'common') {
+    return entries
+      .filter(item => item.category === 'common')
+      .sort((a, b) => COMMON_SUFFIX_ORDER.indexOf(a.suffix) - COMMON_SUFFIX_ORDER.indexOf(b.suffix));
+  }
+
+  if (category === 'extended') {
+    return entries.filter(item => item.category === 'extended');
+  }
+
+  if (category === 'slash') {
+    return entries.filter(item => item.category === 'slash');
+  }
+
+  // 'all': Common first in musical order, then Extended, then Slash
+  return entries.sort((a, b) => {
+    const rank = c => (c === 'common' ? 0 : (c === 'extended' ? 1 : 2));
+    const ra = rank(a.category);
+    const rb = rank(b.category);
+    if (ra !== rb) return ra - rb;
+    if (ra === 0) return COMMON_SUFFIX_ORDER.indexOf(a.suffix) - COMMON_SUFFIX_ORDER.indexOf(b.suffix);
+    return 0;
+  });
+}
+
 export function renderChordSvg(position, options = {}) {
   const compact = Boolean(options.compact);
+  const leftHanded = Boolean(options.leftHanded);
   const width = options.width || (compact ? 78 : 210);
   const height = options.height || (compact ? 86 : 236);
 
@@ -343,6 +522,8 @@ export function renderChordSvg(position, options = {}) {
   const boardWidth = stringGap * 5;
   const boardHeight = fretGap * numFrets;
   const right = left + boardWidth;
+  const getCol = s => (leftHanded ? (5 - s) : s);
+  const getStringX = s => left + getCol(s) * stringGap;
 
   const svg = [];
   svg.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 206" width="${width}" height="${height}" role="img" aria-label="Guitar chord diagram">`);
@@ -361,16 +542,16 @@ export function renderChordSvg(position, options = {}) {
     svg.push(`<line x1="${left}" y1="${y}" x2="${right}" y2="${y}" stroke="#384252" stroke-width="1.6" />`);
   }
 
-  // Vertical strings (thickest on left to thinnest on right)
+  // Vertical strings (s = 0 is thickest low E; mirrored horizontally for left-handed)
   for (let s = 0; s < 6; s++) {
-    const x = left + s * stringGap;
+    const x = getStringX(s);
     const sw = (2.2 - s * 0.22).toFixed(2);
     svg.push(`<line x1="${x}" y1="${top}" x2="${x}" y2="${top + boardHeight}" stroke="#5b6778" stroke-width="${sw}" />`);
   }
 
   // Open / Muted string indicators above nut
   for (let s = 0; s < 6; s++) {
-    const x = left + s * stringGap;
+    const x = getStringX(s);
     const f = frets[s];
     if (f === 0) {
       svg.push(`<circle cx="${x}" cy="${top - 15}" r="5.5" fill="none" stroke="#8b949e" stroke-width="2" />`);
@@ -383,17 +564,18 @@ export function renderChordSvg(position, options = {}) {
   const barreSet = new Set(barres);
   for (const barreFret of barreSet) {
     if (barreFret < 1 || barreFret > numFrets) continue;
-    let firstStr = -1;
-    let lastStr = -1;
+    let minCol = 6;
+    let maxCol = -1;
     for (let s = 0; s < 6; s++) {
       if (frets[s] === barreFret) {
-        if (firstStr === -1) firstStr = s;
-        lastStr = s;
+        const col = getCol(s);
+        if (col < minCol) minCol = col;
+        if (col > maxCol) maxCol = col;
       }
     }
-    if (firstStr !== -1 && lastStr > firstStr) {
-      const x1 = left + firstStr * stringGap;
-      const x2 = left + lastStr * stringGap;
+    if (maxCol > minCol) {
+      const x1 = left + minCol * stringGap;
+      const x2 = left + maxCol * stringGap;
       const cy = top + (barreFret - 0.5) * fretGap;
       const r = compact ? 9 : 8.5;
       svg.push(`<rect x="${x1 - r}" y="${cy - r}" width="${(x2 - x1) + r * 2}" height="${r * 2}" rx="${r}" fill="#f59e0b" />`);
@@ -404,7 +586,7 @@ export function renderChordSvg(position, options = {}) {
   for (let s = 0; s < 6; s++) {
     const f = frets[s];
     if (f < 1 || f > numFrets) continue;
-    const x = left + s * stringGap;
+    const x = getStringX(s);
     const cy = top + (f - 0.5) * fretGap;
     const r = compact ? 9.5 : 9;
 
@@ -419,7 +601,7 @@ export function renderChordSvg(position, options = {}) {
   if (!compact) {
     const tuning = ['E', 'A', 'D', 'G', 'B', 'e'];
     for (let s = 0; s < 6; s++) {
-      const x = left + s * stringGap;
+      const x = getStringX(s);
       svg.push(`<text x="${x}" y="${top + boardHeight + 17}" fill="#6e7681" font-size="11" font-weight="600" text-anchor="middle" font-family="ui-monospace, monospace">${tuning[s]}</text>`);
     }
   }

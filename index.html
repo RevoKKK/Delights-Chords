@@ -296,7 +296,49 @@
       </form>
     </section>
 
-    <!-- VIEW 4: GUITAR TUNER -->
+    <!-- VIEW 4: CHORDS LIBRARY -->
+    <section id="viewChords" class="view hidden">
+      <div class="chords-lib-header">
+        <div>
+          <h2 class="tool-view-title">Chords Library</h2>
+          <p class="tool-view-sub">Tap any chord diagram to view all voicings & fingerings</p>
+        </div>
+      </div>
+
+      <div class="chords-lib-controls">
+        <div class="search-box">
+          <input id="chordSearchInput" type="search" placeholder="Search chord (e.g. F#m7, Dsus4, C/G)..." autocomplete="off">
+          <button id="btnClearChordSearch" class="clear-btn hidden" aria-label="Clear chord search">✕</button>
+        </div>
+
+        <div id="chordRootRow" class="chord-root-row" role="group" aria-label="Select root note"></div>
+
+        <div id="chordCatRow" class="chord-cat-row" role="group" aria-label="Chord category">
+          <button type="button" class="chip-btn active" data-chord-cat="common">Common</button>
+          <button type="button" class="chip-btn" data-chord-cat="inKey">In Key</button>
+          <button type="button" class="chip-btn" data-chord-cat="extended">Extended</button>
+          <button type="button" class="chip-btn" data-chord-cat="slash">Slash</button>
+          <button type="button" class="chip-btn" data-chord-cat="all">All</button>
+        </div>
+
+        <div id="chordInKeyBar" class="chord-inkey-bar hidden">
+          <span id="chordInKeyLabel" class="tool-label">Chords in Key of C Major</span>
+          <div class="chord-inkey-toggle">
+            <button type="button" id="btnKeyMaj" class="chip-btn active" data-key-qual="major">Major</button>
+            <button type="button" id="btnKeyMin" class="chip-btn" data-key-qual="minor">Minor</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="chordLibCount" class="song-count"></div>
+      <div id="chordLibGrid" class="chord-lib-grid"></div>
+
+      <div id="chordLibEmpty" class="empty-state hidden">
+        <p>No matching chords found.</p>
+      </div>
+    </section>
+
+    <!-- VIEW 5: GUITAR TUNER -->
     <section id="viewTuner" class="view hidden">
       <div class="tool-view-card tuner-card">
         <div class="tool-view-header">
@@ -359,7 +401,7 @@
       </div>
     </section>
 
-    <!-- VIEW 5: METRONOME -->
+    <!-- VIEW 6: METRONOME -->
     <section id="viewMetronome" class="view hidden">
       <div class="tool-view-card">
         <div class="tool-view-header">
@@ -433,7 +475,7 @@
     </section>
   </main>
 
-  <!-- BOTTOM NAVIGATION BAR -->
+  <!-- BOTTOM NAVIGATION BAR (5 TABS) -->
   <nav id="bottomNav" class="bottom-nav" aria-label="Main navigation">
     <button type="button" id="navLibrary" class="bottom-nav-item active" data-nav="library" aria-current="page">
       <span class="bottom-nav-icon" aria-hidden="true">
@@ -456,6 +498,21 @@
       </span>
       <span class="bottom-nav-label">My Songs</span>
       <span id="countPersonal" class="nav-badge">0</span>
+    </button>
+
+    <button type="button" id="navChords" class="bottom-nav-item" data-nav="chords">
+      <span class="bottom-nav-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="4" y="3" width="16" height="18" rx="2"/>
+          <line x1="9.3" y1="3" x2="9.3" y2="21"/>
+          <line x1="14.7" y1="3" x2="14.7" y2="21"/>
+          <line x1="4" y1="9" x2="20" y2="9"/>
+          <line x1="4" y1="15" x2="20" y2="15"/>
+          <circle cx="9.3" cy="12" r="1.4" fill="currentColor"/>
+          <circle cx="14.7" cy="18" r="1.4" fill="currentColor"/>
+        </svg>
+      </span>
+      <span class="bottom-nav-label">Chords</span>
     </button>
 
     <button type="button" id="navTuner" class="bottom-nav-item" data-nav="tuner">
@@ -576,19 +633,30 @@
       </div>
 
       <div class="settings-section">
-        <h4>Performance</h4>
+        <h4>Performance & Display</h4>
         <label class="toggle-row">
           <span>Show Chords Strip by default</span>
           <input id="prefShowChordsBar" type="checkbox">
         </label>
         <label class="toggle-row">
           <span>3-second auto-scroll countdown</span>
-          <input id="prefCountdown" type="checkbox" checked>
+          <input id="prefCountdown" type="checkbox">
         </label>
         <label class="toggle-row">
           <span>Auto-transpose chord shapes for Capo</span>
           <input id="prefCapoTranspose" type="checkbox">
         </label>
+        <label class="toggle-row">
+          <span>Keep screen awake while viewing songs</span>
+          <input id="prefKeepAwake" type="checkbox">
+        </label>
+        <label class="toggle-row">
+          <span>Left-handed chord diagrams</span>
+          <input id="prefLeftHanded" type="checkbox">
+        </label>
+        <div class="settings-save-row">
+          <button type="button" id="btnSaveSettings" class="btn btn-primary btn-sm">Save Settings</button>
+        </div>
       </div>
 
       <div id="backupSection" class="settings-section">

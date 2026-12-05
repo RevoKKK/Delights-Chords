@@ -5,7 +5,7 @@
 <h1 align="center">Delights Chords</h1>
 
 <p align="center">
-  Your offline-ready guitar songbook with lyrics, chords, tabs, live transposition, hybrid hands-free auto-scroll, visual guitar tuner, and metronome.
+  Your offline-ready guitar songbook with lyrics, chords, tabs, live transposition, hybrid hands-free auto-scroll, chord library, visual guitar tuner, and metronome.
 </p>
 
 <p align="center">
@@ -16,7 +16,7 @@
 
 ## Getting Started
 
-Open **[Delights Chords](https://revokkk.github.io/Delights-Chords/)** in your browser on mobile or desktop. You can start playing songs from the public **Library**, tune your guitar, or practice with the metronome right away—or install it as a standalone app for full-screen, offline use.
+Open **[Delights Chords](https://revokkk.github.io/Delights-Chords/)** in your browser on mobile or desktop. You can start playing songs from the public **Library**, browse the **Chords Library**, tune your guitar, or practice with the metronome right away—or install it as a standalone app for full-screen, offline use.
 
 ### Install as an App
 * **Android (Chrome):** Tap the menu (`⋮`) in the top-right corner and select **Add to Home screen** → **Install**.
@@ -27,13 +27,13 @@ Open **[Delights Chords](https://revokkk.github.io/Delights-Chords/)** in your b
 
 ## Guest Mode vs. Signed-In Account
 
-You can browse, play, tune, and practice without an account. Signing in (via **Settings ⚙** using **Google** or **Email & Password**) unlocks personal song storage, sharing, and cross-device cloud sync.
+You can browse, play, look up chords, tune, and practice without an account. Signing in (via **Settings ⚙** using **Google** or **Email & Password**) unlocks personal song storage, sharing, and cross-device cloud sync.
 
 | Feature | Guest | Signed In |
 | :--- | :---: | :---: |
 | Browse, search & play **Public Library** songs | ✓ | ✓ |
 | Live transpose, capo, text size & hybrid auto-scroll | ✓ | ✓ |
-| Interactive chord diagrams & voicings | ✓ | ✓ |
+| Full **Chords Library** & interactive voicing diagrams | ✓ | ✓ |
 | Built-in **Guitar Tuner** & **Metronome** | ✓ | ✓ |
 | Open & play shared song links | ✓ | ✓ |
 | Add, edit & store private songs in **My Songs** | Sign in | ✓ |
@@ -46,10 +46,11 @@ You can browse, play, tune, and practice without an account. Signing in (via **S
 
 ## Navigation & Finding Songs
 
-Use the bottom navigation bar to switch between the four main sections:
+Use the bottom navigation bar to switch between the five main sections:
 
 * **Library:** Browse official published songs.
 * **My Songs:** Access your private songbook and tap **+ Song** to create a new sheet (guests are prompted to sign in when tapping **+ Song**).
+* **Chords:** Offline guitar chord library with root keys, categories, chords-in-key lookup, and instant search.
 * **Tuner:** Unified 3+3 guitar headstock chromatic tuner with target string lock and A4 calibration.
 * **Metronome:** Precision tempo click track with tap tempo and subdivisions.
 
@@ -63,7 +64,7 @@ Tap any song card to open the performance sheet:
 
 * **Transpose:** Tap `−` or `+` to shift the key up or down (from `-11` to `+11`). Tap the number in the middle to reset back to `0`.
 * **Capo:** Choose a capo fret (`None` to `11`). To automatically adjust displayed chord shapes for your capo, enable **Auto-transpose chord shapes for Capo** in **Settings ⚙**.
-* **BPM Metronome Toggle:** If a song has a BPM tag (e.g., `♩ 92 BPM`), tap it to start the metronome at that tempo and highlight the chip. Tap it again to stop and clear the highlight—pausing auto-scroll or leaving the song also stops it automatically.
+* **BPM Metronome Toggle:** If a song has a BPM tag (e.g., `♩ 92 BPM`), tap it to start the metronome at that tempo and highlight the chip. Tap it again to stop and return the chip to normal—pausing auto-scroll or leaving the song also stops it automatically.
 * **Song Tuning Shortcut:** If a song uses an alternate tuning (e.g., `🎸 Drop D`, `🎸 Half-Step Down (Eb)`), tap the tuning chip to jump straight to the **Tuner** pre-set to that tuning.
 * **Chord Diagrams:**
   * Tap any highlighted chord in the lyrics to view its fretboard diagram and switch between voicings using **‹ Prev** and **Next ›**.
@@ -72,9 +73,20 @@ Tap any song card to open the performance sheet:
 * **Hybrid Auto-Scroll:** Choose your scroll mode from the floating bottom dock:
   * **Auto:** Classic smooth auto-scroll using the **Speed** slider (`1`–`100`). Tap **▶ Scroll** (or **double-tap** anywhere on the lyrics) to start or pause.
   * **Mic Sound:** Listens to your guitar via microphone—scrolls smoothly while you play and automatically pauses when you stop.
-  * **Mic Chord:** Listens for live chord changes in real time and highlights/scrolls to matching chord lines (best in quiet environments with clear guitar sound).
+  * **Mic Chord:** Follows each chord in sequence, highlighting the active chord and advancing line by line as you play (best in quiet environments with clear guitar sound).
   * Manually scrolling with your finger or mouse wheel temporarily yields auto-scroll so you can reposition anytime. Tap **↑** to return to the top. The screen stays awake automatically while scrolling.
 * **Save Prefs & Reset:** When you adjust transpose, capo, or scroll speed, **Save Prefs** and **Reset** appear below the Text and Speed sliders. Tap **Save Prefs** to store your personal settings across devices, or tap **Reset** to restore the song's defaults (Library songs use the curated default scroll speed unless overridden by your saved preference).
+
+---
+
+## Chords Library
+
+Open the **Chords** tab in the bottom bar to explore guitar chords offline:
+
+* **Root Key Grid:** Tap any of the 12 root notes (`C` through `B`) to browse shapes for that root.
+* **Category Filters:** Switch between **Common** (Major, minor, 7, maj7, m7, sus2, sus4, add9, 5, 6, dim, aug), **In Key** (diatonic chords for the selected Major or Minor key), **Extended** (9ths, 11ths, 13ths, altered chords), **Slash** (alternate bass inversions), and **All**.
+* **Instant Search:** Type any chord name (e.g., `F#m7`, `Dsus4`, `C/G`, `Db`) to search across all 12 keys immediately.
+* **Voicings & Fingerings:** Each card shows the available shape count—tap any chord card to open the full diagram modal with finger numbers and cycle through every voicing.
 
 ---
 
@@ -144,8 +156,8 @@ Sign in, open any song, and tap **Share**:
 
 Tap **⚙** in the top-right corner to open **Settings**:
 
-* **Performance Defaults:** Toggle **Show Chords Strip by default**, **3-second auto-scroll countdown**, and **Auto-transpose chord shapes for Capo**.
-* **Offline Access:** After your first visit, the app, chord diagrams, Guitar Tuner, Metronome, Library cache, and your cached **My Songs** work without an internet connection. Any personal song or preference edits made offline sync automatically when you reconnect.
+* **Performance & Display:** Customize **Show Chords Strip by default**, **3-second auto-scroll countdown** (off by default), **Auto-transpose chord shapes for Capo**, **Keep screen awake while viewing songs**, and **Left-handed chord diagrams**, then tap **Save Settings** to apply your changes.
+* **Offline Access & Automatic Updates:** After your first visit, the app, Chords Library, Guitar Tuner, Metronome, Library cache, and your cached **My Songs** work without an internet connection. Personal edits made offline sync automatically when you reconnect, and new app updates install and apply automatically in the background (waiting safely if you are in the middle of editing a song).
 * **Backup & Restore:** Tap **Download Backup** to save a `.json` copy of **My Songs** to your device, or **Restore Backup** to merge songs from a saved backup file.
 
 ---

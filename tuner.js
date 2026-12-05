@@ -362,7 +362,7 @@ function renderHeadstock() {
   `;
 }
 
-function updateLockUI() {
+function updateLockUI(forceBadge = false) {
   const lockBtn = $('btnTunerLock');
   const badgeEl = $('tunerTargetBadge');
   const statusEl = $('tunerStatus');
@@ -380,7 +380,7 @@ function updateLockUI() {
     }
   }
 
-  if (!tunerState.lastSignalTs) {
+  if (forceBadge || !tunerState.lastSignalTs) {
     if (badgeEl) {
       badgeEl.textContent = lockedObj
         ? `🔒 String ${lockedObj.str} • ${lockedObj.note} (${lockedObj.freq.toFixed(1)} Hz)`
@@ -456,12 +456,21 @@ function resetTunerDisplay(message = null) {
   }
 
   clearStringHighlights();
-  updateLockUI();
+  updateLockUI(true);
 
   if (message && statusEl) {
     statusEl.textContent = message;
     statusEl.className = 'tuner-status';
   }
+}
+
+function applyStringLock(strNum) {
+  tunerState.lockedStr = strNum;
+  tunerState.smoothFreq = 0;
+  tunerState.smoothCents = 0;
+  tunerState.lastSignalTs = 0;
+  tunerState.lastMatchedStr = null;
+  resetTunerDisplay();
 }
 
 function updateToggleButton() {
@@ -585,6 +594,9 @@ export function setTunerPreset(presetKey, options = {}) {
 
   tunerState.presetKey = presetKey;
   tunerState.lockedStr = null;
+  tunerState.smoothFreq = 0;
+  tunerState.smoothCents = 0;
+  tunerState.lastSignalTs = 0;
   tunerState.lastMatchedStr = null;
   saveTunerPrefs();
 
@@ -593,11 +605,7 @@ export function setTunerPreset(presetKey, options = {}) {
   }
 
   renderHeadstock();
-  if (!tunerState.running) {
-    resetTunerDisplay();
-  } else {
-    updateLockUI();
-  }
+  resetTunerDisplay();
 
   if (!silent) {
     tunerState.onToast(`Tuner set to ${TUNING_PRESETS[presetKey].label}`);
@@ -739,31 +747,25 @@ export function initTuner({ onToast, onWakeLockChange } = {}) {
     tunerState.a4 = nextA4;
     saveTunerPrefs();
     renderHeadstock();
-    if (!tunerState.running) {
-      resetTunerDisplay();
-    } else {
-      updateLockUI();
-    }
+    resetTunerDisplay();
     tunerState.onToast(`Calibration set to A4 = ${nextA4} Hz`);
   });
 
-  $('btnTunerLock')?.addEventListener('click', () => {
+  $('btnTunerLock')?.addEventListener('click', e => {
+    e.currentTarget.blur();
     if (tunerState.lockedStr !== null) {
-      tunerState.lockedStr = null;
-      tunerState.lastMatchedStr = null;
-      updateLockUI();
+      applyStringLock(null);
       tunerState.onToast('Auto string detect enabled');
     } else {
       const targetStr = tunerState.lastMatchedStr || 6;
-      tunerState.lockedStr = targetStr;
-      tunerState.lastMatchedStr = null;
-      updateLockUI();
+      applyStringLock(targetStr);
       const s = getLockedStringObj();
       tunerState.onToast(`Locked String ${targetStr} (${s?.note || ''})`);
     }
   });
 
-  $('btnTunerToggle')?.addEventListener('click', () => {
+  $('btnTunerToggle')?.addEventListener('click', e => {
+    e.currentTarget.blur();
     if (tunerState.running) stopTuner();
     else startTuner();
   });
@@ -771,18 +773,16 @@ export function initTuner({ onToast, onWakeLockChange } = {}) {
   $('tunerStringsRow')?.addEventListener('click', e => {
     const btn = e.target.closest('[data-tuner-str]');
     if (!btn) return;
+    btn.blur();
+
     const strNum = Number(btn.dataset.tunerStr);
     if (!Number.isFinite(strNum)) return;
 
     if (tunerState.lockedStr === strNum) {
-      tunerState.lockedStr = null;
-      tunerState.lastMatchedStr = null;
-      updateLockUI();
+      applyStringLock(null);
       tunerState.onToast('Auto string detect enabled');
     } else {
-      tunerState.lockedStr = strNum;
-      tunerState.lastMatchedStr = null;
-      updateLockUI();
+      applyStringLock(strNum);
       const s = getLockedStringObj();
       tunerState.onToast(`Locked String ${strNum} (${s?.note || ''})`);
     }
