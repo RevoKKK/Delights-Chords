@@ -101,56 +101,58 @@
         <div id="songNotesDisplay" class="song-notes hidden"></div>
       </div>
 
-      <!-- Performance Toolbar (Compact 2x2 Grid + Action Row) -->
+      <!-- Performance Toolbar (Style A: Flat Hairline Rows) -->
       <div class="perf-toolbar">
-        <div class="perf-grid">
-          <div class="perf-cell">
-            <span class="perf-cell-label">Transpose</span>
+        <!-- Row 1: Transpose | Capo | Text -->
+        <div class="perf-row perf-row-top">
+          <div class="perf-inline-item">
+            <span class="perf-inline-label">Trans</span>
             <div class="perf-stepper">
-              <button type="button" id="btnTransDown" class="tool-btn" aria-label="Transpose down">−</button>
+              <button type="button" id="btnTransDown" class="step-btn" aria-label="Transpose down">−</button>
               <button type="button" id="transposeReadout" class="tool-val tool-val-btn" title="Tap to reset transpose" aria-label="Reset transpose to 0">0</button>
-              <button type="button" id="btnTransUp" class="tool-btn" aria-label="Transpose up">+</button>
+              <button type="button" id="btnTransUp" class="step-btn" aria-label="Transpose up">+</button>
             </div>
           </div>
 
-          <div class="perf-cell">
-            <label for="capoSelect" class="perf-cell-label">Capo</label>
+          <div class="perf-inline-item perf-capo-item">
+            <label for="capoSelect" class="perf-inline-label">Capo</label>
             <select id="capoSelect" class="compact-select perf-capo-select">
               <option value="0">None</option>
-              <option value="1">Fret 1</option>
-              <option value="2">Fret 2</option>
-              <option value="3">Fret 3</option>
-              <option value="4">Fret 4</option>
-              <option value="5">Fret 5</option>
-              <option value="6">Fret 6</option>
-              <option value="7">Fret 7</option>
-              <option value="8">Fret 8</option>
-              <option value="9">Fret 9</option>
-              <option value="10">Fret 10</option>
-              <option value="11">Fret 11</option>
+              <option value="1">1</option>
+              <option value="2">2</option>
+              <option value="3">3</option>
+              <option value="4">4</option>
+              <option value="5">5</option>
+              <option value="6">6</option>
+              <option value="7">7</option>
+              <option value="8">8</option>
+              <option value="9">9</option>
+              <option value="10">10</option>
+              <option value="11">11</option>
             </select>
           </div>
 
-          <div class="perf-cell">
-            <span class="perf-cell-label">Text</span>
+          <div class="perf-inline-item">
+            <span class="perf-inline-label">Text</span>
             <div class="perf-stepper">
-              <button type="button" id="btnFontDown" class="tool-btn" aria-label="Decrease text size">−</button>
+              <button type="button" id="btnFontDown" class="step-btn" aria-label="Decrease text size">−</button>
               <button type="button" id="fontSizeVal" class="tool-val tool-val-btn" title="Tap to reset text size" aria-label="Reset text size to 17">17</button>
-              <button type="button" id="btnFontUp" class="tool-btn" aria-label="Increase text size">+</button>
-            </div>
-          </div>
-
-          <div class="perf-cell">
-            <span class="perf-cell-label">Speed</span>
-            <div class="perf-stepper">
-              <button type="button" id="btnSpeedDown" class="tool-btn" aria-label="Decrease scroll speed">−</button>
-              <button type="button" id="scrollSpeedVal" class="tool-val tool-val-btn" title="Tap to reset scroll speed" aria-label="Reset scroll speed">35</button>
-              <button type="button" id="btnSpeedUp" class="tool-btn" aria-label="Increase scroll speed">+</button>
+              <button type="button" id="btnFontUp" class="step-btn" aria-label="Increase text size">+</button>
             </div>
           </div>
         </div>
 
-        <div class="perf-actions-row">
+        <!-- Row 2: Full-Width Speed Slider Bar -->
+        <div class="perf-row perf-row-divider perf-row-speed">
+          <label for="scrollSpeedSlider" class="perf-inline-label">Speed</label>
+          <button type="button" id="btnSpeedDown" class="step-btn" aria-label="Decrease scroll speed">−</button>
+          <input id="scrollSpeedSlider" class="speed-slider" type="range" min="1" max="100" value="35" aria-label="Scroll speed">
+          <button type="button" id="btnSpeedUp" class="step-btn" aria-label="Increase scroll speed">+</button>
+          <button type="button" id="scrollSpeedVal" class="tool-val tool-val-btn speed-val-btn" title="Tap to reset scroll speed" aria-label="Reset scroll speed">35</button>
+        </div>
+
+        <!-- Row 3: Chords & Strum | Reset & Save (when edited) -->
+        <div class="perf-row perf-row-divider perf-actions-row">
           <div class="perf-toggles-left">
             <button type="button" id="btnToggleChordsBar" class="tool-btn" title="Toggle chords strip">Chords</button>
             <button type="button" id="btnToggleStrumBar" class="tool-btn hidden" title="Toggle visual strumming pattern">Strum</button>
@@ -162,7 +164,7 @@
         </div>
       </div>
 
-      <!-- Visual Strumming Pattern Strip -->
+      <!-- Visual Strumming Pattern Strip (Zero Horizontal Scroll) -->
       <div id="strummingStrip" class="strum-strip hidden"></div>
 
       <!-- Chords Used Strip -->
@@ -276,22 +278,16 @@
             </select>
           </div>
           <div class="strum-inputs-grid">
-            <input id="edStrumming" type="text" placeholder="Full Bar (e.g. D - DU - UDU)" aria-label="Full bar strumming pattern">
-            <input id="edStrummingHalf" type="text" placeholder="Half Bar — optional (e.g. D - DU)" aria-label="Half bar strumming pattern">
+            <input id="edStrumming" type="text" placeholder="Full Bar (e.g. D- DU -U DU)" aria-label="Full bar strumming pattern">
+            <input id="edStrummingHalf" type="text" placeholder="Half Bar — optional (e.g. D- DU)" aria-label="Half bar strumming pattern">
           </div>
           <div id="strumQuickBtns" class="strum-quick-row">
-            <button type="button" class="strum-key down" data-strum-add="D" title="Down strum">↓ D</button>
-            <button type="button" class="strum-key up" data-strum-add="U" title="Up strum">↑ U</button>
-            <button type="button" class="strum-key mute" data-strum-add="X" title="Mute / Chuck">✕ X</button>
-            <button type="button" class="strum-key" data-strum-add="-" title="Rest / Hold">· −</button>
-            <button type="button" class="strum-key" data-strum-add="|" title="Bar divider">|</button>
-            <button type="button" class="strum-key" data-strum-action="back" title="Backspace">⌫</button>
-            <button type="button" class="strum-key clear" data-strum-action="clear" title="Clear active field">Clear</button>
-            <button type="button" class="strum-preset-btn" data-strum-preset="D - DU - UDU" data-strum-preset-grid="8th">8th Folk</button>
-            <button type="button" class="strum-preset-btn" data-strum-preset="D - D - DUDU" data-strum-preset-grid="8th">8th Pop</button>
+            <button type="button" class="strum-preset-btn" data-strum-preset="D- DU -U DU" data-strum-preset-grid="8th">8th Folk</button>
+            <button type="button" class="strum-preset-btn" data-strum-preset="D- D- DU DU" data-strum-preset-grid="8th">8th Pop</button>
             <button type="button" class="strum-preset-btn" data-strum-preset="D--- D-U- --U- D-UD" data-strum-preset-grid="16th">16th Pop</button>
+            <button type="button" class="strum-key clear" data-strum-action="clear" title="Clear active strumming field">Clear</button>
           </div>
-          <div id="edStrumPreview" class="strum-preview hidden"></div>
+          <div id="edStrumPreview" class="strum-preview"></div>
         </div>
 
         <label class="field">

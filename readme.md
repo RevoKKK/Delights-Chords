@@ -62,14 +62,15 @@ Inside **Library** and **My Songs**, you can search by title, artist, tags, or l
 
 Tap any song card to open the performance sheet:
 
-* **Compact Performance Toolbar:** Adjust **Transpose**, **Capo**, **Text** size, and scroll **Speed** from the compact grid at the top of the sheet:
-  * **Transpose:** Tap `−` or `+` (`-11` to `+11`), or tap the center number to reset to `0`.
-  * **Capo:** Choose a capo fret (`None` to `Fret 11`). Enable **Auto-transpose chord shapes for Capo** in **Settings ⚙** to automatically adjust displayed chord shapes.
-  * **Text:** Tap `−` or `+` (`12`–`28`), or tap the center number to reset to `17`.
-  * **Speed:** Tap `−` or `+` (`1`–`100`), or tap the center number to reset to the song's default speed.
-* **Chords Strip:** Tap **Chords** in the toolbar to show or hide the horizontal strip of all chord diagrams used in the song. You can also tap any chord directly in the lyrics or bar progressions to view all voicings and fingerings.
-* **Visual Strumming Pattern:** When a song includes a strumming pattern, tap **Strum** next to **Chords** to open the visual strumming strip showing Down (`↓`), Up (`↑`), Mute (`✕`), and Rest (`·`) arrows across `8th (1 & 2 &)`, `16th (1 e & a)`, `3/4`, or `6/8` beat grids, with a dashed half-bar marker and an optional **Half Bar** pattern row underneath.
-* **Save & Reset:** When you adjust transpose, capo, or scroll speed, **Reset** and **Save** appear on the right side of the **Chords / Strum** row. Tap **Save** to store your personal settings across devices, or tap **Reset** to restore the song's defaults.
+* **Performance Toolbar:** Clean 3-row control bar at the top of the sheet:
+  * **Row 1 — Trans, Capo & Text:**
+    * **Transpose:** Tap `−` or `+` (`-11` to `+11`), or tap the center number to reset to `0`.
+    * **Capo:** Choose a capo fret (`None` to `11`). When **Auto-transpose chord shapes for Capo** is enabled in **Settings ⚙**, the dropdown automatically previews the resulting chord shape key for each fret (e.g., `1 (A)`, `3 (G)`, `6 (E)`).
+    * **Text:** Tap `−` or `+` (`12`–`28`), or tap the center number to reset to `17`.
+  * **Row 2 — Full-Width Speed Bar:** Drag the full-width **Speed** slider (`1`–`100`) for smooth control, use `−` / `+` on either side for fine `±1` adjustments, or tap the speed number on the right to reset to the song's default speed.
+  * **Row 3 — Chords, Strum, Reset & Save:** Toggle **Chords** or **Strum** on the left. Whenever you modify transpose, capo, or scroll speed, **Reset** and **Save** appear on the right to restore song defaults or store your personal preferences across devices.
+* **Chords Strip:** Tap **Chords** to show or hide the horizontal strip of all chord diagrams used in the song. Tap any chord directly in the lyrics or bar progressions to view all voicings and fingerings.
+* **Visual Strumming Pattern (Single-Row, No Horizontal Scroll):** When a song includes a strumming pattern, tap **Strum** to open a responsive single-row SVG strumming timeline (`↓` Down, `↑` Up, `✕` Mute, `·` Rest) scaled cleanly to fit your screen width across `8th (1 & 2 &)`, `16th (1 e & a)`, `3/4`, or `6/8` beat grids, complete with a dashed half-bar divider and an optional proportional **Half Bar** row aligned beneath Beats 1–2.
 * **BPM Metronome Toggle:** If a song has a BPM tag (e.g., `♩ 92 BPM`), tap it to start the metronome at that tempo. Tap it again to stop—pausing auto-scroll or leaving the song also stops it automatically.
 * **Song Tuning Shortcut:** If a song uses an alternate tuning (e.g., `🎸 Drop D`, `🎸 Half-Step Down (Eb)`), tap the tuning chip to jump straight to the **Tuner** pre-set to that tuning.
 * **Song Options Menu (`⋮`):** Tap **`⋮`** in the top-right header to access **Edit Song** and **Share Song**.
@@ -118,7 +119,10 @@ Open the **Metronome** tab in the bottom bar to practice in time:
 Open the **My Songs** tab and tap **+ Song** (or open a song and choose **Edit Song** from the **`⋮`** menu) to open the editor.
 
 1. **Song Details:** Fill in the **Song Title** (required), Artist, Key (Major or Minor, including flat keys), Capo, BPM, Tuning (dropdown presets), Tags (comma-separated), and Personal Notes.
-2. **Strumming Pattern Builder:** Choose a **Beat Grid** (`Auto`, `8th (1 & 2 &)`, `16th (1 e & a)`, `3/4`, or `6/8`), enter a **Full Bar** pattern and an optional **Half Bar** pattern, or use the quick-tap buttons (`↓ D`, `↑ U`, `✕ X`, `· −`, `|`) and presets (`8th Folk`, `8th Pop`, `16th Pop`) with a live visual preview underneath.
+2. **Tap-to-Build Visual Strumming Editor:**
+   * Choose a **Beat Grid** (`Auto`, `8th (1 & 2 &)`, `16th (1 e & a)`, `3/4`, or `6/8`).
+   * **Tap any beat slot** directly in the **Full Bar** or optional **Half Bar** visual grid to cycle through `· (Rest) → ↓ (Down) → ↑ (Up) → ✕ (Mute)`—no manual dash counting required.
+   * You can also apply quick presets (`8th Folk`, `8th Pop`, `16th Pop`), tap **Clear**, or type patterns directly into the Full Bar / Half Bar text inputs (both stay synced automatically).
 3. **Quick Insert Chips:** Tap any chord chip above the editor to insert `[Chord]`, tap **`* ↓`** (single strum), **`x ↓✕`** (strum & mute), or **`N.C.`** (no chord), tap **`| Bar`** or **`/ Beat`** to build bar dividers, or tap `{Intro}`, `{Verse}`, `{Chorus}`, `{Bridge}`, or `{Solo}` for section headings.
 4. **Bars & Strumming Articulations (Anywhere in the Song):**
    * **Chord-only Bar Progressions (`{Intro}`, `{Solo}`, breaks):** `| [G] | [Em] | [C] [D] | [G] | x2` (1 chord per bar = Full Bar, 2 chords in 1 bar = Half Bar shown with `·`, `%` repeats the previous bar, `/` marks beats).

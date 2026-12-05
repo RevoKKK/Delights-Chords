@@ -4,6 +4,9 @@ import {
   getChordsForKey,
   renderSongHtml,
   renderStrummingStripHtml,
+  renderInteractiveStrumEditorHtml,
+  parseStrumSteps,
+  serializeStrumSteps,
   parseChordToken,
   convertChordsOverLyrics,
   extractPlainLyrics,
@@ -48,7 +51,7 @@ import {
   getAudioScrollMode
 } from './audio-scroll.js';
 
-export const APP_VERSION = 'v0.0.4';
+export const APP_VERSION = 'v0.0.5';
 
 // ============================================================
 // 1. FIREBASE & GOOGLE IDENTITY CONFIG
@@ -760,6 +763,18 @@ function applyFontSize() {
   state.prefs.fontSize = clamped;
   document.documentElement.style.setProperty('--sheet-font-size', `${clamped}px`);
   if ($('fontSizeVal')) $('fontSizeVal').textContent = String(clamped);
+}
+
+function syncSpeedControlsUI() {
+  const val = Math.max(1, Math.min(100, Number(state.viewScrollSpeed) || 35));
+  state.viewScrollSpeed = val;
+  if ($('scrollSpeedVal')) $('scrollSpeedVal').textContent = String(val);
+  const slider = $('scrollSpeedSlider');
+  if (slider) {
+    slider.value = String(val);
+    const pct = ((val - 1) / 99) * 100;
+    slider.style.setProperty('--speed-pct', `${pct.toFixed(2)}%`);
+  }
 }
 
 // ============================================================
@@ -1736,7 +1751,6 @@ function setView(viewName, options = {}) {
     stopTuner();
   }
 
-  // Apply deferred auto-update reload safely once user leaves the editor
   if (state.view === 'editor' && viewName !== 'editor' && state.pendingAppReload) {
     window.location.reload();
     return;
@@ -2096,6 +2110,24 @@ function syncSongBpmChipUI() {
   bpmBtn.setAttribute('aria-pressed', String(active));
 }
 
+function updateCapoDropdownLabels(song) {
+  const select = $('capoSelect');
+  if (!select || !song) return;
+
+  const showShapeKeys = Boolean(state.prefs.capoTranspose && song.key);
+  for (const opt of select.options) {
+    const fret = Number(opt.value) || 0;
+    if (fret === 0) {
+      opt.textContent = 'None';
+    } else if (showShapeKeys) {
+      const shapeKey = transposeKey(song.key, state.viewTranspose - fret);
+      opt.textContent = `${fret} (${shapeKey})`;
+    } else {
+      opt.textContent = String(fret);
+    }
+  }
+}
+
 function renderStrummingStrip(song) {
   const btn = $('btnToggleStrumBar');
   const strip = $('strummingStrip');
@@ -2160,7 +2192,6 @@ function getActiveSong() {
 }
 
 function getAudioPitchOffset() {
-  // Displayed chord shapes played with a capo sound viewCapo semitones higher
   return Math.max(0, Number(state.viewCapo) || 0);
 }
 
@@ -2211,9 +2242,11 @@ function renderSongView(song, syncControls = true) {
   notesEl.textContent = song.notes || '';
   notesEl.classList.toggle('hidden', !song.notes);
 
+  updateCapoDropdownLabels(song);
+
   if (syncControls) {
     $('capoSelect').value = String(state.viewCapo);
-    $('scrollSpeedVal').textContent = String(state.viewScrollSpeed);
+    syncSpeedControlsUI();
     applyFontSize();
   }
 
@@ -2435,7 +2468,6 @@ async function toggleAutoScroll() {
     }
   }
 
-  // Hybrid Mic modes ('sound' or 'chord')
   if (state.scrollMode === 'sound' || state.scrollMode === 'chord') {
     stopTuner();
     stopMetronome();
@@ -2479,7 +2511,6 @@ async function toggleAutoScroll() {
     return;
   }
 
-  // Classic Auto-Scroll mode
   if (!state.prefs.countdown) {
     startScrollLoop();
     return;
@@ -2543,7 +2574,7 @@ function updateScrollButton(counting = false) {
 }
 
 // ============================================================
-// 11. SONG EDITOR, STRUMMING BUILDER, TAP CHORDS & TAB BUILDER
+// 11. SONG EDITOR, TAP-TO-BUILD STRUMMING, TAP CHORDS & TAB BUILDER
 // ============================================================
 function getEditorFormSnapshot() {
   return JSON.stringify([
@@ -2573,13 +2604,7 @@ function renderEditorStrumPreview() {
   const half = $('edStrummingHalf').value.trim();
   const grid = $('edStrumGrid').value || 'auto';
 
-  if (!main && !half) {
-    box.classList.add('hidden');
-    box.innerHTML = '';
-    return;
-  }
-  box.innerHTML = renderStrummingStripHtml(main, half, grid);
-  box.classList.remove('hidden');
+  box.innerHTML = renderInteractiveStrumEditorHtml(main, half, grid);
 }
 
 function setEditorMode(mode) {
@@ -2725,7 +2750,6 @@ function applyArticulationAtCursor(textarea, suffix) {
   const before = textarea.value.slice(0, start);
   const after = textarea.value.slice(end);
 
-  // If cursor is immediately after a [Chord] token, toggle/apply the suffix inside the brackets
   const m = before.match(/\[([^\[\]]+)\]$/);
   if (m) {
     const parsed = parseChordToken(m[1]);
@@ -2740,7 +2764,6 @@ function applyArticulationAtCursor(textarea, suffix) {
     }
   }
 
-  // If cursor is inside a [Chord|] token right before ']', insert suffix before closing bracket
   if (after.startsWith(']')) {
     const openIdx = before.lastIndexOf('[');
     const closeIdx = before.lastIndexOf(']');
@@ -3490,7 +3513,7 @@ function bindEvents() {
     }
   });
 
-  // Song performance controls (Compact 2x2 Grid Steppers)
+  // Song performance controls (Style A Flat Hairline Rows)
   $('btnToggleFav').addEventListener('click', async () => {
     const song = getActiveSong();
     if (!song || state.sharedSong) return;
@@ -3553,20 +3576,24 @@ function bindEvents() {
     showToast('Text size reset to 17');
   });
 
-  // Scroll Speed Stepper (−5 / +5 / tap number to reset to song default)
-  const updateSpeedStep = nextVal => {
-    state.viewScrollSpeed = Math.max(1, Math.min(100, nextVal));
-    $('scrollSpeedVal').textContent = String(state.viewScrollSpeed);
+  // Full-Width Scroll Speed Slider + Fine-Tune Buttons (−1 / +1 / tap number to reset)
+  const setScrollSpeed = nextVal => {
+    state.viewScrollSpeed = Math.max(1, Math.min(100, Number(nextVal) || 35));
+    syncSpeedControlsUI();
     const song = getActiveSong();
     if (song) updateSaveViewPrefsButton(song);
   };
 
+  $('scrollSpeedSlider').addEventListener('input', e => {
+    setScrollSpeed(e.target.value);
+  });
+
   $('btnSpeedDown').addEventListener('click', () => {
-    updateSpeedStep(state.viewScrollSpeed - 5);
+    setScrollSpeed(state.viewScrollSpeed - 1);
   });
 
   $('btnSpeedUp').addEventListener('click', () => {
-    updateSpeedStep(state.viewScrollSpeed === 1 ? 5 : state.viewScrollSpeed + 5);
+    setScrollSpeed(state.viewScrollSpeed + 1);
   });
 
   $('scrollSpeedVal').addEventListener('click', () => {
@@ -3574,7 +3601,7 @@ function bindEvents() {
     if (!song) return;
     const defaultSpeed = song.scrollSpeed || 35;
     if (state.viewScrollSpeed === defaultSpeed) return;
-    updateSpeedStep(defaultSpeed);
+    setScrollSpeed(defaultSpeed);
     showToast(`Speed reset to ${defaultSpeed}`);
   });
 
@@ -3695,7 +3722,6 @@ function bindEvents() {
     lastBodyTapX = e.clientX;
     lastBodyTapY = e.clientY;
 
-    // Single tap on any line while Mic Chord is listening jumps sync immediately to that line
     if (isAudioScrollRunning() && getAudioScrollMode() === 'chord') {
       syncAudioScrollToElement(e.target);
     }
@@ -3769,7 +3795,7 @@ function bindEvents() {
     renderChordModalVoicing();
   });
 
-  // Editor controls & Strumming Quick-Tap Builder (Full Bar + Optional Half Bar + Beat Grid)
+  // Editor Strumming: Text inputs, Beat Grid, Presets & Interactive Tap-to-Build Slots
   $('edStrumming').addEventListener('focus', () => {
     state.activeStrumField = 'edStrumming';
   });
@@ -3780,30 +3806,29 @@ function bindEvents() {
   $('edStrummingHalf').addEventListener('input', renderEditorStrumPreview);
   $('edStrumGrid').addEventListener('change', renderEditorStrumPreview);
 
+  $('edStrumPreview').addEventListener('click', e => {
+    const slotBtn = e.target.closest('[data-strum-slot]');
+    if (!slotBtn) return;
+
+    const slotIdx = Number(slotBtn.dataset.strumSlot);
+    const target = slotBtn.dataset.strumTarget === 'half' ? 'half' : 'main';
+    const isHalfBar = target === 'half';
+    const inputEl = isHalfBar ? $('edStrummingHalf') : $('edStrumming');
+    const grid = $('edStrumGrid').value || 'auto';
+
+    state.activeStrumField = isHalfBar ? 'edStrummingHalf' : 'edStrumming';
+
+    const steps = parseStrumSteps(inputEl.value, grid, isHalfBar);
+    if (!steps || slotIdx < 0 || slotIdx >= steps.length) return;
+
+    const nextStroke = { '-': 'D', 'D': 'U', 'U': 'X', 'X': '-' };
+    steps[slotIdx] = nextStroke[steps[slotIdx]] || 'D';
+    inputEl.value = serializeStrumSteps(steps, grid);
+    renderEditorStrumPreview();
+  });
+
   $('strumQuickBtns').addEventListener('click', e => {
     const targetInput = $(state.activeStrumField) || $('edStrumming');
-
-    const addBtn = e.target.closest('[data-strum-add]');
-    if (addBtn) {
-      const tok = addBtn.dataset.strumAdd;
-      const cur = targetInput.value;
-      if (tok === '|') {
-        const trimmedEnd = cur.replace(/\s+$/, '');
-        targetInput.value = trimmedEnd ? `${trimmedEnd} | ` : '| ';
-      } else if (tok === '-') {
-        const grid = $('edStrumGrid').value;
-        if (grid === '16th') {
-          targetInput.value = cur + '-';
-        } else {
-          const trimmedEnd = cur.replace(/\s+$/, '');
-          targetInput.value = trimmedEnd ? `${trimmedEnd} - ` : '- ';
-        }
-      } else {
-        targetInput.value = cur + tok;
-      }
-      renderEditorStrumPreview();
-      return;
-    }
 
     const presetBtn = e.target.closest('[data-strum-preset]');
     if (presetBtn) {
@@ -3818,13 +3843,8 @@ function bindEvents() {
     }
 
     const actionBtn = e.target.closest('[data-strum-action]');
-    if (actionBtn) {
-      const action = actionBtn.dataset.strumAction;
-      if (action === 'clear') {
-        targetInput.value = '';
-      } else if (action === 'back') {
-        targetInput.value = targetInput.value.replace(/\s*[^\s]\s*$/, '').replace(/\s+$/, '');
-      }
+    if (actionBtn && actionBtn.dataset.strumAction === 'clear') {
+      targetInput.value = '';
       renderEditorStrumPreview();
     }
   });
