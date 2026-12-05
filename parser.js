@@ -82,6 +82,35 @@ export function isPlayableChord(symbol) {
   return VALID_SUFFIX_RE.test(m[2].trim());
 }
 
+// Parse universal chord articulations: [G*] (single strum), [Gx]/[G!] (strum & mute), [N.C.] (stop)
+export function parseChordToken(rawToken) {
+  const clean = String(rawToken || '').trim();
+  if (!clean) {
+    return { base: '', art: '', playable: false };
+  }
+  if (/^N\.?C\.?$/i.test(clean)) {
+    return { base: 'N.C.', art: 'nc', playable: false };
+  }
+
+  const artMatch = clean.match(/^(.+?)(\*|!|[xX])$/);
+  if (artMatch) {
+    const candidateBase = artMatch[1].trim();
+    if (isPlayableChord(candidateBase)) {
+      return {
+        base: candidateBase,
+        art: artMatch[2] === '*' ? 'strum' : 'mute',
+        playable: true
+      };
+    }
+  }
+
+  return {
+    base: clean,
+    art: '',
+    playable: isPlayableChord(clean)
+  };
+}
+
 export function transposeChord(chord, semitones = 0, useFlats = false) {
   const clean = String(chord || '').trim();
   if (!clean || !semitones || !isPlayableChord(clean)) return clean;
@@ -150,6 +179,39 @@ export function isBarProgressionLine(line) {
   return /^[\s|/:%\-–—•·,]+$/.test(withoutRepeats);
 }
 
+function renderChordLabelHtml(rawToken, semitones, useFlats, chordsSet) {
+  const parsed = parseChordToken(rawToken);
+  if (!parsed.base) return '';
+
+  if (parsed.art === 'nc') {
+    return '<span class="chord-label chord-nc" title="No Chord / Stop">N.C.</span>';
+  }
+
+  const displayBase = parsed.playable
+    ? transposeChord(parsed.base, semitones, useFlats)
+    : parsed.base;
+
+  if (parsed.playable && chordsSet) {
+    chordsSet.add(displayBase);
+  }
+
+  let artHtml = '';
+  let titleAttr = '';
+  if (parsed.art === 'strum') {
+    artHtml = '<span class="chord-art art-strum" aria-label="single strum">↓</span>';
+    titleAttr = ' title="Single strum (let ring)"';
+  } else if (parsed.art === 'mute') {
+    artHtml = '<span class="chord-art art-mute" aria-label="strum and mute">↓✕</span>';
+    titleAttr = ' title="Strum & mute (stop)"';
+  }
+
+  const dataAttr = parsed.playable
+    ? ` role="button" tabindex="0" data-chord="${escapeHtml(displayBase)}"`
+    : '';
+
+  return `<span class="chord-label"${dataAttr}${titleAttr}>${escapeHtml(displayBase)}${artHtml}</span>`;
+}
+
 function renderBarProgressionLineHtml(line, semitones, useFlats, chordsSet) {
   let working = String(line || '').trim();
   let repeatLabel = '';
@@ -178,33 +240,38 @@ function renderBarProgressionLineHtml(line, semitones, useFlats, chordsSet) {
     const tokenRe = /\[([^\]]+)\]|(%|\/)/g;
     let m;
     let chordCount = 0;
+    let hasBeatSlash = false;
 
     while ((m = tokenRe.exec(measure)) !== null) {
       if (m[1] !== undefined) {
-        const rawChord = m[1].trim();
-        const transposed = transposeChord(rawChord, semitones, useFlats);
-        const playable = isPlayableChord(transposed);
-        if (playable) chordsSet.add(transposed);
-        chordCount++;
-
-        const dataAttr = playable
-          ? ` role="button" tabindex="0" data-chord="${escapeHtml(transposed)}"`
-          : '';
-        tokens.push(`<span class="chord-label"${dataAttr}>${escapeHtml(transposed)}</span>`);
+        const chordHtml = renderChordLabelHtml(m[1], semitones, useFlats, chordsSet);
+        if (chordHtml) {
+          tokens.push(chordHtml);
+          chordCount++;
+        }
       } else if (m[2] === '%') {
         tokens.push('<span class="bar-same" title="Repeat previous bar">%</span>');
       } else if (m[2] === '/') {
-        tokens.push('<span class="bar-beat" aria-hidden="true">/</span>');
+        hasBeatSlash = true;
+        tokens.push('<span class="bar-beat" title="Beat slash" aria-hidden="true">/</span>');
       }
     }
 
     if (!tokens.length) continue;
 
+    // Insert subtle middle dot for Half Bar (exact 2-chord measure without explicit slash)
+    let innerHtml;
+    if (chordCount === 2 && tokens.length === 2 && !hasBeatSlash) {
+      innerHtml = `${tokens[0]}<span class="bar-half-dot" aria-hidden="true">·</span>${tokens[1]}`;
+    } else {
+      innerHtml = tokens.join('');
+    }
+
     const barClass = chordCount >= 3
       ? 'multi-bar'
       : (chordCount === 2 ? 'half-bar' : 'full-bar');
 
-    barCells.push(`<span class="bar-cell ${barClass}">${tokens.join('')}</span>`);
+    barCells.push(`<span class="bar-cell ${barClass}">${innerHtml}</span>`);
   }
 
   if (!barCells.length) return '';
@@ -213,44 +280,65 @@ function renderBarProgressionLineHtml(line, semitones, useFlats, chordsSet) {
     ? `<span class="bar-repeat" aria-label="Repeat ${repeatLabel}">${escapeHtml(repeatLabel)}</span>`
     : '';
 
-  return `<div class="song-line bar-line">${barCells.join('')}${repeatHtml}</div>`;
+  // Wrap cells in .bar-group so trailing ×2 badge never removes the closing bar line
+  return `<div class="song-line bar-line"><span class="bar-group">${barCells.join('')}</span>${repeatHtml}</div>`;
 }
 
-function parseLyricChordLine(line, semitones, useFlats, chordsSet) {
-  const segments = [];
-  const re = /\[([^\]]+)\]/g;
+function parseLyricChordLine(line) {
+  const items = [];
+  const re = /\[([^\]]+)\]|(\|)/g;
   let lastIdx = 0;
   let match;
 
+  const appendText = text => {
+    if (!text) return;
+    const last = items[items.length - 1];
+    if (!last || last.type === 'bar') {
+      items.push({ type: 'segment', chord: '', text });
+    } else {
+      last.text += text;
+    }
+  };
+
   while ((match = re.exec(line)) !== null) {
     if (match.index > lastIdx) {
-      const textBefore = line.slice(lastIdx, match.index);
-      if (segments.length === 0) {
-        segments.push({ chord: '', text: textBefore });
-      } else {
-        segments[segments.length - 1].text += textBefore;
-      }
+      appendText(line.slice(lastIdx, match.index));
     }
 
-    const rawChord = match[1].trim();
-    const transposed = transposeChord(rawChord, semitones, useFlats);
-    if (isPlayableChord(transposed)) {
-      chordsSet.add(transposed);
+    if (match[1] !== undefined) {
+      items.push({ type: 'segment', chord: match[1].trim(), text: '' });
+    } else if (match[2] === '|') {
+      items.push({ type: 'bar' });
     }
-    segments.push({ chord: transposed, text: '' });
     lastIdx = re.lastIndex;
   }
 
   if (lastIdx < line.length) {
-    const remaining = line.slice(lastIdx);
-    if (segments.length === 0) {
-      segments.push({ chord: '', text: remaining });
-    } else {
-      segments[segments.length - 1].text += remaining;
-    }
+    appendText(line.slice(lastIdx));
   }
 
-  return segments;
+  // Trim whitespace sitting directly against inline bar dividers so bars stay compact
+  const cleaned = [];
+  for (let i = 0; i < items.length; i++) {
+    const cur = items[i];
+    if (cur.type === 'bar') {
+      cleaned.push(cur);
+      continue;
+    }
+    const prevIsBar = items[i - 1]?.type === 'bar';
+    const nextIsBar = items[i + 1]?.type === 'bar';
+
+    let text = cur.text;
+    if (prevIsBar) text = text.replace(/^\s+/, '');
+    if (nextIsBar) text = text.replace(/\s+$/, '');
+
+    if (!cur.chord && !text && (prevIsBar || nextIsBar)) {
+      continue;
+    }
+    cleaned.push({ type: 'segment', chord: cur.chord, text });
+  }
+
+  return cleaned;
 }
 
 export function renderSongHtml(content, semitones = 0, useFlats = false) {
@@ -335,21 +423,16 @@ export function renderSongHtml(content, semitones = 0, useFlats = false) {
       }
     }
 
-    // Standard lyric / chord line
-    const segments = parseLyricChordLine(line, semitones, useFlats, chordsSet);
-    const hasChords = segments.some(s => Boolean(s.chord));
-    const hasLyrics = segments.some(s => Boolean(s.text.trim()));
+    // Standard lyric / chord line (with optional inline | bar dividers)
+    const items = parseLyricChordLine(line);
+    const hasChords = items.some(it => it.type === 'segment' && Boolean(it.chord));
+    const hasBars = items.some(it => it.type === 'bar');
+    const hasLyrics = items.some(it => it.type === 'segment' && Boolean(it.text.trim()));
 
-    if (hasChords && !hasLyrics) {
-      const chordEls = segments
-        .filter(s => s.chord)
-        .map(s => {
-          const playable = isPlayableChord(s.chord);
-          const dataAttr = playable
-            ? ` role="button" tabindex="0" data-chord="${escapeHtml(s.chord)}"`
-            : '';
-          return `<span class="chord-label"${dataAttr}>${escapeHtml(s.chord)}</span>`;
-        })
+    if (hasChords && !hasLyrics && !hasBars) {
+      const chordEls = items
+        .filter(it => it.type === 'segment' && it.chord)
+        .map(it => renderChordLabelHtml(it.chord, semitones, useFlats, chordsSet))
         .join('');
       out.push(`<div class="song-line chord-only">${chordEls}</div>`);
       continue;
@@ -360,22 +443,18 @@ export function renderSongHtml(content, semitones = 0, useFlats = false) {
       continue;
     }
 
-    const segHtml = segments.map(s => {
-      let chordHtml;
-      if (s.chord) {
-        const playable = isPlayableChord(s.chord);
-        const dataAttr = playable
-          ? ` role="button" tabindex="0" data-chord="${escapeHtml(s.chord)}"`
-          : '';
-        chordHtml = `<span class="chord-label"${dataAttr}>${escapeHtml(s.chord)}</span>`;
-      } else {
-        chordHtml = '<span class="chord-label empty-chord" aria-hidden="true">&nbsp;</span>';
+    const lineHtml = items.map(it => {
+      if (it.type === 'bar') {
+        return '<span class="inline-bar-sep" aria-hidden="true"></span>';
       }
-      const lyricHtml = `<span class="lyric-text">${escapeHtml(s.text || ' ')}</span>`;
+      const chordHtml = it.chord
+        ? renderChordLabelHtml(it.chord, semitones, useFlats, chordsSet)
+        : '<span class="chord-label empty-chord" aria-hidden="true">&nbsp;</span>';
+      const lyricHtml = `<span class="lyric-text">${escapeHtml(it.text || ' ')}</span>`;
       return `<span class="chord-segment">${chordHtml}${lyricHtml}</span>`;
     }).join('');
 
-    out.push(`<div class="song-line">${segHtml}</div>`);
+    out.push(`<div class="song-line${hasBars ? ' has-inline-bars' : ''}">${lineHtml}</div>`);
   }
 
   flushTabBuffer();
@@ -386,21 +465,49 @@ export function renderSongHtml(content, semitones = 0, useFlats = false) {
   };
 }
 
-function getStrumBeatLabels(count) {
+function getStrumBeatLabels(count, grid = 'auto', isHalfBar = false) {
+  const cycle = (pattern, n) => Array.from({ length: n }, (_, i) => pattern[i % pattern.length]);
+
+  if (grid === '16th') {
+    const seq = isHalfBar
+      ? ['1', 'e', '&', 'a', '2', 'e', '&', 'a']
+      : ['1', 'e', '&', 'a', '2', 'e', '&', 'a', '3', 'e', '&', 'a', '4', 'e', '&', 'a'];
+    return cycle(seq, count);
+  }
+  if (grid === '8th') {
+    const seq = isHalfBar
+      ? ['1', '&', '2', '&']
+      : ['1', '&', '2', '&', '3', '&', '4', '&'];
+    return cycle(seq, count);
+  }
+  if (grid === '3/4') {
+    return cycle(['1', '&', '2', '&', '3', '&'], count);
+  }
+  if (grid === '6/8') {
+    return cycle(['1', '2', '3', '4', '5', '6'], count);
+  }
+
+  // Auto mode
+  if (isHalfBar) {
+    if (count > 4 && count <= 8) {
+      return cycle(['1', 'e', '&', 'a', '2', 'e', '&', 'a'], count);
+    }
+    return cycle(['1', '&', '2', '&'], count);
+  }
+
   if (count === 4) return ['1', '2', '3', '4'];
   if (count === 6) return ['1', '&', '2', '&', '3', '&'];
   if (count === 8) return ['1', '&', '2', '&', '3', '&', '4', '&'];
   if (count === 12) return ['1', '&', 'a', '2', '&', 'a', '3', '&', 'a', '4', '&', 'a'];
-  if (count === 16) return ['1', 'e', '&', 'a', '2', 'e', '&', 'a', '3', 'e', '&', 'a', '4', 'e', '&', 'a'];
-
-  const labels = [];
-  for (let i = 0; i < count; i++) {
-    labels.push(i % 2 === 0 ? String(Math.floor(i / 2) + 1) : '&');
+  if (count >= 13 && count <= 16) {
+    return cycle(['1', 'e', '&', 'a', '2', 'e', '&', 'a', '3', 'e', '&', 'a', '4', 'e', '&', 'a'], count);
   }
-  return labels;
+
+  return cycle(['1', '&', '2', '&', '3', '&', '4', '&'], count);
 }
 
-export function renderStrummingHtml(patternStr) {
+export function renderStrummingHtml(patternStr, grid = 'auto', options = {}) {
+  const { isHalfBar = false } = options;
   const raw = String(patternStr || '').trim();
   if (!raw) return '';
 
@@ -410,7 +517,7 @@ export function renderStrummingHtml(patternStr) {
     .replace(/↑/g, 'U')
     .replace(/[✕×]/g, 'X');
 
-  // If the text is a descriptive note (e.g. "Fingerpicking" or "Slow Waltz") rather than D/U notation
+  // Descriptive text note (e.g. "Fingerpicking" or "Slow Waltz")
   const hasNonStrumWord = /[A-CE-TVWYZ]{3,}/i.test(normalized);
   const strokeMatches = normalized.match(/[DUXdux]/g) || [];
   if (hasNonStrumWord || !strokeMatches.length) {
@@ -418,6 +525,7 @@ export function renderStrummingHtml(patternStr) {
   }
 
   const hasExplicitRest = /[-._·]/.test(normalized);
+  const hasManualBar = normalized.includes('|');
   const tokens = [];
 
   for (let i = 0; i < normalized.length; i++) {
@@ -444,31 +552,69 @@ export function renderStrummingHtml(patternStr) {
   }
 
   const beatCount = tokens.filter(t => t.type !== 'bar' && t.type !== 'gap').length;
-  const labels = getStrumBeatLabels(beatCount);
-  let beatIdx = 0;
+  const effectiveGrid = grid === 'auto' && beatCount >= 13 && beatCount <= 16 ? '16th' : grid;
+  const is16th = effectiveGrid === '16th' || (grid === 'auto' && isHalfBar && beatCount > 4 && beatCount <= 8);
+  const labels = getStrumBeatLabels(beatCount, grid, isHalfBar);
 
-  const html = tokens.map(tok => {
+  // Auto Half-Bar dashed divider before Beat 3 for standard 4/4 patterns (8th: idx 4, 16th: idx 8)
+  let halfBarSplitIdx = -1;
+  if (!isHalfBar && !hasManualBar && grid !== '3/4' && grid !== '6/8') {
+    if (is16th && beatCount === 16) halfBarSplitIdx = 8;
+    else if (!is16th && beatCount === 8) halfBarSplitIdx = 4;
+  }
+
+  let beatIdx = 0;
+  const pieces = [];
+
+  for (const tok of tokens) {
     if (tok.type === 'bar') {
-      return '<span class="strum-divider" aria-hidden="true"></span>';
+      pieces.push('<span class="strum-divider" aria-hidden="true"></span>');
+      continue;
     }
     if (tok.type === 'gap') {
-      return '<span class="strum-gap" aria-hidden="true"></span>';
+      pieces.push('<span class="strum-gap" aria-hidden="true"></span>');
+      continue;
     }
 
-    const label = labels[beatIdx++] || '';
+    if (beatIdx === halfBarSplitIdx) {
+      pieces.push('<span class="strum-half-divider" title="Half Bar (Beat 3)" aria-hidden="true"></span>');
+    } else if (is16th && beatIdx > 0 && beatIdx % 4 === 0 && !hasManualBar) {
+      pieces.push('<span class="strum-beat-sep" aria-hidden="true"></span>');
+    }
+
+    const label = labels[beatIdx] || '';
+    const isMainBeat = /^\d+$/.test(label);
+    const beatCls = isMainBeat ? 'strum-beat main-beat' : 'strum-beat';
+    beatIdx++;
+
     if (tok.type === 'down') {
-      return `<span class="strum-step down" title="Down strum"><span class="strum-arrow">↓</span><span class="strum-beat">${label}</span></span>`;
+      pieces.push(`<span class="strum-step down${is16th ? ' compact' : ''}" title="Down strum"><span class="strum-arrow">↓</span><span class="${beatCls}">${label}</span></span>`);
+    } else if (tok.type === 'up') {
+      pieces.push(`<span class="strum-step up${is16th ? ' compact' : ''}" title="Up strum"><span class="strum-arrow">↑</span><span class="${beatCls}">${label}</span></span>`);
+    } else if (tok.type === 'mute') {
+      pieces.push(`<span class="strum-step mute${is16th ? ' compact' : ''}" title="Mute / Chuck"><span class="strum-arrow">✕</span><span class="${beatCls}">${label}</span></span>`);
+    } else {
+      pieces.push(`<span class="strum-step rest${is16th ? ' compact' : ''}" title="Rest / Hold"><span class="strum-arrow">·</span><span class="${beatCls}">${label}</span></span>`);
     }
-    if (tok.type === 'up') {
-      return `<span class="strum-step up" title="Up strum"><span class="strum-arrow">↑</span><span class="strum-beat">${label}</span></span>`;
-    }
-    if (tok.type === 'mute') {
-      return `<span class="strum-step mute" title="Mute / Chuck"><span class="strum-arrow">✕</span><span class="strum-beat">${label}</span></span>`;
-    }
-    return `<span class="strum-step rest" title="Rest / Hold"><span class="strum-arrow">·</span><span class="strum-beat">${label}</span></span>`;
-  }).join('');
+  }
 
-  return `<div class="strum-visual" aria-label="Strumming pattern ${escapeHtml(raw)}">${html}</div>`;
+  return `<div class="strum-visual${is16th ? ' is-16th' : ''}" aria-label="Strumming pattern ${escapeHtml(raw)}">${pieces.join('')}</div>`;
+}
+
+export function renderStrummingStripHtml(mainPattern, halfPattern = '', grid = 'auto') {
+  const main = String(mainPattern || '').trim();
+  const half = String(halfPattern || '').trim();
+  if (!main && !half) return '';
+
+  const rows = [];
+  if (main) {
+    const labelHtml = half ? '<span class="strum-row-label">Full Bar</span>' : '';
+    rows.push(`<div class="strum-strip-row">${labelHtml}${renderStrummingHtml(main, grid, { isHalfBar: false })}</div>`);
+  }
+  if (half) {
+    rows.push(`<div class="strum-strip-row half-row"><span class="strum-row-label">Half Bar</span>${renderStrummingHtml(half, grid, { isHalfBar: true })}</div>`);
+  }
+  return rows.join('');
 }
 
 function isChordsOverLyricsLine(line) {
@@ -480,7 +626,8 @@ function isChordsOverLyricsLine(line) {
   let chordHits = 0;
   for (const p of parts) {
     if (/^[|/:%\-–—()]+$/.test(p) || /^[xX×]\d+$/.test(p)) continue;
-    if (isPlayableChord(p)) {
+    const parsed = parseChordToken(p);
+    if (parsed.playable || parsed.art === 'nc') {
       chordHits++;
     } else {
       return false;
@@ -527,7 +674,8 @@ export function convertChordsOverLyrics(raw) {
         const re = /\S+/g;
         let m;
         while ((m = re.exec(line)) !== null) {
-          if (isPlayableChord(m[0])) {
+          const parsed = parseChordToken(m[0]);
+          if (parsed.playable || parsed.art === 'nc') {
             placements.push({ idx: m.index, chord: m[0] });
           }
         }
@@ -545,7 +693,10 @@ export function convertChordsOverLyrics(raw) {
         i++;
       } else {
         // Standalone chord or bar progression line
-        const wrapped = line.replace(/\S+/g, tok => (isPlayableChord(tok) ? `[${tok}]` : tok));
+        const wrapped = line.replace(/\S+/g, tok => {
+          const parsed = parseChordToken(tok);
+          return parsed.playable || parsed.art === 'nc' ? `[${tok}]` : tok;
+        });
         out.push(wrapped.trim());
       }
     } else {
@@ -574,7 +725,7 @@ export function extractPlainLyrics(content) {
     if (isTabLine(line) || isBarProgressionLine(line)) continue;
     if (/^\{.*\}$/.test(trimmed)) continue;
 
-    const plain = line.replace(/\[[^\]]+\]/g, '').trim();
+    const plain = line.replace(/\[[^\]]+\]/g, '').replace(/\|/g, ' ').trim();
     if (plain) kept.push(plain);
   }
 

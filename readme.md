@@ -62,20 +62,21 @@ Inside **Library** and **My Songs**, you can search by title, artist, tags, or l
 
 Tap any song card to open the performance sheet:
 
-* **Transpose:** Tap `−` or `+` to shift the key up or down (`-11` to `+11`). Tap the number in the middle to reset back to `0`.
-* **Capo:** Choose a capo fret (`None` to `11`). To automatically adjust displayed chord shapes for your capo, enable **Auto-transpose chord shapes for Capo** in **Settings ⚙**.
-* **Text Size:** Tap `−` or `+` (`12`–`28`) to adjust readability, or tap the number in the middle to reset to `17`.
-* **Scroll Speed:** Tap `−` or `+` (`1`–`100`) to adjust scroll speed in clean steps, or tap the number in the middle to reset to the song's default speed.
+* **Compact Performance Toolbar:** Adjust **Transpose**, **Capo**, **Text** size, and scroll **Speed** from the compact grid at the top of the sheet:
+  * **Transpose:** Tap `−` or `+` (`-11` to `+11`), or tap the center number to reset to `0`.
+  * **Capo:** Choose a capo fret (`None` to `Fret 11`). Enable **Auto-transpose chord shapes for Capo** in **Settings ⚙** to automatically adjust displayed chord shapes.
+  * **Text:** Tap `−` or `+` (`12`–`28`), or tap the center number to reset to `17`.
+  * **Speed:** Tap `−` or `+` (`1`–`100`), or tap the center number to reset to the song's default speed.
 * **Chords Strip:** Tap **Chords** in the toolbar to show or hide the horizontal strip of all chord diagrams used in the song. You can also tap any chord directly in the lyrics or bar progressions to view all voicings and fingerings.
-* **Visual Strumming Pattern:** When a song includes a strumming pattern, tap **Strum** next to **Chords** to open the visual strumming strip showing Down (`↓`), Up (`↑`), Mute (`✕`), and Rest (`·`) arrows with beat counts (`1 & 2 & 3 & 4 &`).
-* **Save & Reset:** When you adjust transpose, capo, or scroll speed, **Reset** and **Save** appear on the right side of the **Chords / Strum** toolbar row. Tap **Save** to store your personal settings across devices, or tap **Reset** to restore the song's defaults.
+* **Visual Strumming Pattern:** When a song includes a strumming pattern, tap **Strum** next to **Chords** to open the visual strumming strip showing Down (`↓`), Up (`↑`), Mute (`✕`), and Rest (`·`) arrows across `8th (1 & 2 &)`, `16th (1 e & a)`, `3/4`, or `6/8` beat grids, with a dashed half-bar marker and an optional **Half Bar** pattern row underneath.
+* **Save & Reset:** When you adjust transpose, capo, or scroll speed, **Reset** and **Save** appear on the right side of the **Chords / Strum** row. Tap **Save** to store your personal settings across devices, or tap **Reset** to restore the song's defaults.
 * **BPM Metronome Toggle:** If a song has a BPM tag (e.g., `♩ 92 BPM`), tap it to start the metronome at that tempo. Tap it again to stop—pausing auto-scroll or leaving the song also stops it automatically.
 * **Song Tuning Shortcut:** If a song uses an alternate tuning (e.g., `🎸 Drop D`, `🎸 Half-Step Down (Eb)`), tap the tuning chip to jump straight to the **Tuner** pre-set to that tuning.
 * **Song Options Menu (`⋮`):** Tap **`⋮`** in the top-right header to access **Edit Song** and **Share Song**.
 * **Hybrid Auto-Scroll:** Choose your scroll mode from the floating bottom dock:
   * **Auto:** Smooth auto-scroll controlled by **Speed**. Tap **▶ Scroll** (or **double-tap** anywhere on the lyrics) to start or pause.
   * **Mic Sound:** Listens to your guitar via microphone—scrolls smoothly while you play and automatically pauses when you stop.
-  * **Mic Chord:** Follows each chord in sequence, highlighting the active chord and advancing line by line as you play (best in quiet environments with clear guitar sound).
+  * **Mic Chord:** Follows each chord in order with smart catch-up lookahead if you move quickly through bars. **Tap any lyric line** while listening to sync immediately to your current position.
   * Manually scrolling with your finger or mouse wheel temporarily yields auto-scroll so you can reposition anytime. Tap **↑** to return to the top. The screen stays awake automatically while scrolling.
 
 ---
@@ -117,15 +118,15 @@ Open the **Metronome** tab in the bottom bar to practice in time:
 Open the **My Songs** tab and tap **+ Song** (or open a song and choose **Edit Song** from the **`⋮`** menu) to open the editor.
 
 1. **Song Details:** Fill in the **Song Title** (required), Artist, Key (Major or Minor, including flat keys), Capo, BPM, Tuning (dropdown presets), Tags (comma-separated), and Personal Notes.
-2. **Strumming Pattern Builder:** Type a pattern or use the quick-tap buttons (`↓ D`, `↑ U`, `✕ X`, `· −`, `|`) and common presets (`D-DU-UDU`, `D-D-DUDU`, `D-DU-DU`) with a live visual arrow preview underneath.
-3. **Quick Insert Chips:** Tap any chord chip above the editor to insert `[Chord]` at your cursor, tap **`| Bar`** to build full/half-bar progressions, or tap `{Intro}`, `{Verse}`, `{Chorus}`, `{Bridge}`, or `{Solo}` to insert section headings.
-4. **Bar Progressions (Full Bar & Half Bar):** Anywhere in a song (`{Intro}`, `{Solo}`, instrumental breaks, or outro), wrap chord-only lines with `|` bars:
-   * **Full Bar (1 chord per bar):** `| [G] | [Em] |`
-   * **Half Bar (2 chords in 1 bar):** `| [C] [D] | [G] |`
-   * **Repeats:** Add `x2` / `x4` at the end of a line, or `%` inside a bar to repeat the previous bar.
+2. **Strumming Pattern Builder:** Choose a **Beat Grid** (`Auto`, `8th (1 & 2 &)`, `16th (1 e & a)`, `3/4`, or `6/8`), enter a **Full Bar** pattern and an optional **Half Bar** pattern, or use the quick-tap buttons (`↓ D`, `↑ U`, `✕ X`, `· −`, `|`) and presets (`8th Folk`, `8th Pop`, `16th Pop`) with a live visual preview underneath.
+3. **Quick Insert Chips:** Tap any chord chip above the editor to insert `[Chord]`, tap **`* ↓`** (single strum), **`x ↓✕`** (strum & mute), or **`N.C.`** (no chord), tap **`| Bar`** or **`/ Beat`** to build bar dividers, or tap `{Intro}`, `{Verse}`, `{Chorus}`, `{Bridge}`, or `{Solo}` for section headings.
+4. **Bars & Strumming Articulations (Anywhere in the Song):**
+   * **Chord-only Bar Progressions (`{Intro}`, `{Solo}`, breaks):** `| [G] | [Em] | [C] [D] | [G] | x2` (1 chord per bar = Full Bar, 2 chords in 1 bar = Half Bar shown with `·`, `%` repeats the previous bar, `/` marks beats).
+   * **Inline Bars with Lyrics (`{Verse}`, `{Chorus}`):** Add `|` directly inside lyric lines (e.g., `| [G]Line one | [C]Line [D]two |`) to display crisp vertical bar dividers aligned with the lyrics.
+   * **Single Strum & Mute:** Use `[G*]` for a single down-strum / let ring (`G↓`), `[Gx]` or `[G!]` for strum & mute (`G↓✕`), and `[N.C.]` for a stop / no chord. All symbols stay intact when transposing.
 5. **Tap Chords Mode (Mobile-Friendly):**
    * Type or paste plain lyrics in **Text Edit**, then tap **Tap Chords**.
-   * Select a chord chip (or type a custom chord like `F#m7` and tap **Use**).
+   * Select a chord chip (optionally toggle `* ↓` or `x ↓✕`, select `N.C.`, or enter a custom chord like `F#m7` and tap **Use**).
    * Toggle **Word** or **Syllable** mode (useful for placing chords precisely on English or Burmese syllables).
    * Tap any word or syllable to place the selected chord, tap a chord pill (`✕`) to remove it, or tap `+ [Chord]` at the end of a line.
 6. **Visual Guitar Tab Builder:**
@@ -142,8 +143,12 @@ Open the **My Songs** tab and tap **+ Song** (or open a song and choose **Edit S
 | What You Type | How It Displays |
 | :--- | :--- |
 | `[G]Amazing [C]grace how [G]sweet` | Chords aligned directly above the lyrics |
-| `\| [G] \| [Em] \| [C] [D] \| [G] \| x2` | Bar progression (Full Bar, Half Bar & repeat badge) |
-| `\| [G] \| % \|` | Repeat previous bar symbol inside measure |
+| `\| [G] \| [Em] \| [C] [D] \| [G] \| x2` | Bar progression (Full Bar, Half Bar with `·` & repeat badge) |
+| `\| [G]Lyrics \| [C]half [D]bar \|` | Lyric line with vertical inline bar dividers |
+| `\| [G] \| % \|` or `\| [C] / \|` | Repeat previous bar (`%`) or beat slash (`/`) |
+| `[G*]` | Single strum / let ring (`G↓`) |
+| `[Gx]` or `[G!]` | Strum & mute / stop (`G↓✕`) |
+| `[N.C.]` | No Chord / stop badge (`N.C.`) |
 | `{Intro}`, `{Verse 1}`, `{Chorus}`, `{Solo}` | Section heading badge |
 | `{c: Fingerpick softly}` | Italic performance note |
 | `{sot}` ... `{eot}` | Monospace guitar tablature block |
@@ -164,7 +169,7 @@ Sign in, open any song, tap **`⋮`** in the top-right header, and select **Shar
 
 Tap **⚙** in the top-right corner to open **Settings**:
 
-* **Performance & Display:** Customize **Show Chords Strip by default**, **3-second auto-scroll countdown** (off by default), **Auto-transpose chord shapes for Capo**, **Keep screen awake while viewing songs**, and **Left-handed chord diagrams**, then tap **Save Settings** to apply your changes.
+* **Performance & Display:** Customize **Show Chords Strip by default**, **Show Strumming Strip by default**, **3-second auto-scroll countdown** (off by default), **Auto-transpose chord shapes for Capo**, **Keep screen awake while viewing songs**, and **Left-handed chord diagrams**, then tap **Save Settings** to apply your changes.
 * **Offline Access & Automatic Updates:** After your first visit, the app, Chords Library, Guitar Tuner, Metronome, Library cache, and your cached **My Songs** work without an internet connection. Personal edits made offline sync automatically when you reconnect, and new app updates install and apply automatically in the background (waiting safely if you are in the middle of editing a song).
 * **Backup & Restore:** Tap **Download Backup** to save a `.json` copy of **My Songs** to your device, or **Restore Backup** to merge songs from a saved backup file.
 
