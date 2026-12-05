@@ -180,6 +180,19 @@ export function isBarProgressionLine(line) {
   if (!trimmed || !trimmed.includes('|') || !trimmed.includes('[')) return false;
   if (isTabLine(trimmed)) return false;
 
+  // Require at least one valid chord (or N.C.) inside [...] so non-chord brackets never false-trigger
+  let hasValidChordToken = false;
+  const tokenRe = /\[([^\]]+)\]/g;
+  let m;
+  while ((m = tokenRe.exec(trimmed)) !== null) {
+    const parsed = parseChordToken(m[1]);
+    if (parsed.playable || parsed.art === 'nc') {
+      hasValidChordToken = true;
+      break;
+    }
+  }
+  if (!hasValidChordToken) return false;
+
   const withoutChords = trimmed.replace(/\[[^\]]+\]/g, ' ');
   const withoutRepeats = withoutChords.replace(/(?:\(\s*)?(?:[xX×]\s*\d+|\d+\s*[xX×])(?:\s*\))?/g, ' ');
   return /^[\s|/:%\-–—•·,]+$/.test(withoutRepeats);
@@ -221,11 +234,13 @@ function renderChordLabelHtml(rawToken, semitones, useFlats, chordsSet) {
 function renderBarProgressionLineHtml(line, semitones, useFlats, chordsSet) {
   let working = String(line || '').trim();
   let repeatLabel = '';
+  let repeatCount = 1;
 
   const repeatMatch = working.match(/(?:\s*\(?\s*(?:[xX×]\s*(\d+)|(\d+)\s*[xX×])\s*\)?)\s*$/);
   if (repeatMatch) {
-    const count = repeatMatch[1] || repeatMatch[2];
-    repeatLabel = `×${count}`;
+    const parsedCount = Math.max(1, Math.min(16, Number(repeatMatch[1] || repeatMatch[2]) || 1));
+    repeatCount = parsedCount;
+    repeatLabel = `×${parsedCount}`;
     working = working.slice(0, repeatMatch.index).trim();
   }
 
@@ -279,11 +294,12 @@ function renderBarProgressionLineHtml(line, semitones, useFlats, chordsSet) {
 
   if (!barCells.length) return '';
 
+  const repeatAttr = repeatCount > 1 ? ` data-bar-repeat="${repeatCount}"` : '';
   const repeatHtml = repeatLabel
     ? `<span class="bar-repeat" aria-label="Repeat ${repeatLabel}">${escapeHtml(repeatLabel)}</span>`
     : '';
 
-  return `<div class="song-line bar-line"><span class="bar-group">${barCells.join('')}</span>${repeatHtml}</div>`;
+  return `<div class="song-line bar-line"${repeatAttr}><span class="bar-group">${barCells.join('')}</span>${repeatHtml}</div>`;
 }
 
 function parseLyricChordLine(line) {
@@ -482,12 +498,24 @@ function parseStrumTokens(patternStr) {
     return { note: String(patternStr || '').trim(), steps: [], hasManualBar: false };
   }
 
+  // Legacy space-separated patterns (e.g. "D DU UDU", "D D DUDU"):
+  // If there are no explicit rest chars (- . _ ·) and mixed stroke groups exist, spaces indicate rests.
+  const hasExplicitRest = /[-._·]/.test(normalized);
+  let source = normalized;
+  if (!hasExplicitRest && /\s/.test(normalized)) {
+    const groups = normalized.split(/\s+/).filter(Boolean);
+    const hasMultiStrokeGroup = groups.some(g => g.replace(/\|/g, '').length >= 2);
+    if (hasMultiStrokeGroup) {
+      source = groups.join('-');
+    }
+  }
+
   const steps = [];
   let pendingBar = false;
   let hasManualBar = false;
 
-  for (let i = 0; i < normalized.length; i++) {
-    const ch = normalized[i];
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i];
     if (ch === '|') {
       if (steps.length > 0) {
         pendingBar = true;
@@ -521,14 +549,17 @@ export function parseStrumSteps(patternStr, grid = 'auto', isHalfBar = false) {
   const parsed = parseStrumTokens(patternStr);
   if (parsed.note) return null;
 
-  let slotCount = getStrumSlotCount(grid, isHalfBar);
-  if (grid === 'auto' && parsed.steps.length > slotCount) {
-    slotCount = isHalfBar ? 8 : 16;
+  let targetLen = getStrumSlotCount(grid, isHalfBar);
+  if (grid === 'auto') {
+    if (parsed.steps.length > targetLen) {
+      targetLen = isHalfBar ? 8 : 16;
+    }
+    targetLen = Math.max(targetLen, parsed.steps.length);
   }
 
-  const targetLen = Math.max(slotCount, parsed.steps.length);
   const codes = Array(targetLen).fill('-');
-  for (let i = 0; i < parsed.steps.length; i++) {
+  const copyLen = Math.min(targetLen, parsed.steps.length);
+  for (let i = 0; i < copyLen; i++) {
     codes[i] = parsed.steps[i].code;
   }
   return codes;
@@ -545,6 +576,52 @@ export function serializeStrumSteps(codes, grid = 'auto') {
     groups.push(codes.slice(i, i + groupSize).join(''));
   }
   return groups.join(' ');
+}
+
+// Cleanly remap beat slots when switching Beat Grid in Editor (e.g. 8th <-> 16th)
+export function remapStrumSteps(patternStr, fromGrid = 'auto', toGrid = 'auto', isHalfBar = false) {
+  const raw = String(patternStr || '').trim();
+  if (!raw) return '';
+
+  const parsed = parseStrumTokens(raw);
+  if (parsed.note || !parsed.steps.length) return raw;
+
+  const oldCodes = parsed.steps.map(s => s.code);
+  const oldLen = oldCodes.length;
+  const targetLen = toGrid === 'auto'
+    ? (oldLen > (isHalfBar ? 4 : 8) ? (isHalfBar ? 8 : 16) : (isHalfBar ? 4 : 8))
+    : getStrumSlotCount(toGrid, isHalfBar);
+
+  if (oldLen === targetLen) {
+    return serializeStrumSteps(oldCodes, toGrid);
+  }
+
+  const nextCodes = Array(targetLen).fill('-');
+
+  // 8th -> 16th (2x expansion): keep every 8th stroke on its exact 1 / & beat
+  if (targetLen === oldLen * 2) {
+    for (let i = 0; i < oldLen; i++) {
+      nextCodes[i * 2] = oldCodes[i];
+    }
+    return serializeStrumSteps(nextCodes, toGrid);
+  }
+
+  // 16th -> 8th (2x compression): prefer on-beat slot, fallback to sub-beat stroke if present
+  if (oldLen === targetLen * 2) {
+    for (let i = 0; i < targetLen; i++) {
+      const a = oldCodes[i * 2];
+      const b = oldCodes[i * 2 + 1];
+      nextCodes[i] = a !== '-' ? a : b;
+    }
+    return serializeStrumSteps(nextCodes, toGrid);
+  }
+
+  // General resize (e.g. 4/4 <-> 3/4 or 6/8)
+  const copyLen = Math.min(oldLen, targetLen);
+  for (let i = 0; i < copyLen; i++) {
+    nextCodes[i] = oldCodes[i];
+  }
+  return serializeStrumSteps(nextCodes, toGrid);
 }
 
 function getStrumBeatLabels(count, grid = 'auto', isHalfBar = false) {
@@ -695,8 +772,10 @@ export function renderStrummingStripHtml(mainPattern, halfPattern = '', grid = '
 }
 
 export function renderInteractiveStrumEditorHtml(mainPattern, halfPattern = '', grid = 'auto') {
-  const mainParsed = parseStrumTokens(mainPattern);
-  const halfParsed = parseStrumTokens(halfPattern);
+  const mainTrim = String(mainPattern || '').trim();
+  const halfTrim = String(halfPattern || '').trim();
+  const mainParsed = parseStrumTokens(mainTrim);
+  const halfParsed = parseStrumTokens(halfTrim);
 
   const mapCodeToStep = code => ({
     code,
@@ -704,18 +783,36 @@ export function renderInteractiveStrumEditorHtml(mainPattern, halfPattern = '', 
     barStart: false
   });
 
+  const mainClearBtn = mainTrim
+    ? '<button type="button" class="strum-row-clear" data-strum-clear="main">Clear</button>'
+    : '';
+  const halfClearBtn = halfTrim
+    ? '<button type="button" class="strum-row-clear" data-strum-clear="half">Clear</button>'
+    : '';
+
   const blocks = [];
 
   if (mainParsed.note) {
-    blocks.push(`<div class="strum-block"><div class="strum-block-label">Full Bar Note</div><div class="strum-note-wrap"><span class="strum-text-note">${escapeHtml(mainParsed.note)}</span></div></div>`);
+    blocks.push(`
+      <div class="strum-block">
+        <div class="strum-block-head">
+          <span class="strum-block-label">Full Bar Note</span>
+          ${mainClearBtn}
+        </div>
+        <div class="strum-note-wrap"><span class="strum-text-note">${escapeHtml(mainParsed.note)}</span></div>
+      </div>
+    `);
   } else {
-    const mainCodes = parseStrumSteps(mainPattern, grid, false) || Array(getStrumSlotCount(grid, false)).fill('-');
+    const mainCodes = parseStrumSteps(mainTrim, grid, false) || Array(getStrumSlotCount(grid, false)).fill('-');
     const mainSteps = mainCodes.map(mapCodeToStep);
     blocks.push(`
       <div class="strum-block">
         <div class="strum-block-head">
           <span class="strum-block-label">Full Bar</span>
-          <span class="strum-tap-hint">Tap beat: · → ↓ → ↑ → ✕</span>
+          <div class="strum-block-head-right">
+            <span class="strum-tap-hint">Tap: · → ↓ → ↑ → ✕</span>
+            ${mainClearBtn}
+          </div>
         </div>
         ${buildStrumTimelineHtml(mainSteps, {
           grid,
@@ -730,12 +827,20 @@ export function renderInteractiveStrumEditorHtml(mainPattern, halfPattern = '', 
   }
 
   if (halfParsed.note) {
-    blocks.push(`<div class="strum-block half-block"><div class="strum-block-label">Half Bar Note</div><div class="strum-note-wrap"><span class="strum-text-note">${escapeHtml(halfParsed.note)}</span></div></div>`);
+    blocks.push(`
+      <div class="strum-block half-block">
+        <div class="strum-block-head">
+          <span class="strum-block-label">Half Bar Note</span>
+          ${halfClearBtn}
+        </div>
+        <div class="strum-note-wrap"><span class="strum-text-note">${escapeHtml(halfParsed.note)}</span></div>
+      </div>
+    `);
   } else {
     const mainLen = mainParsed.note
       ? getStrumSlotCount(grid, false)
-      : (parseStrumSteps(mainPattern, grid, false)?.length || getStrumSlotCount(grid, false));
-    const halfCodes = parseStrumSteps(halfPattern, grid, true) || Array(getStrumSlotCount(grid, true)).fill('-');
+      : (parseStrumSteps(mainTrim, grid, false)?.length || getStrumSlotCount(grid, false));
+    const halfCodes = parseStrumSteps(halfTrim, grid, true) || Array(getStrumSlotCount(grid, true)).fill('-');
     const halfSteps = halfCodes.map(mapCodeToStep);
     const halfWidthPct = halfSteps.length < mainLen
       ? Math.max(50, Math.min(100, Math.round((halfSteps.length / mainLen) * 10000) / 100))
@@ -745,6 +850,7 @@ export function renderInteractiveStrumEditorHtml(mainPattern, halfPattern = '', 
       <div class="strum-block half-block">
         <div class="strum-block-head">
           <span class="strum-block-label">Half Bar (Optional)</span>
+          ${halfClearBtn}
         </div>
         ${buildStrumTimelineHtml(halfSteps, {
           grid,

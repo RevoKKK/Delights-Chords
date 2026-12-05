@@ -71,14 +71,14 @@ Tap any song card to open the performance sheet:
   * **Row 3 — Chords, Strum, Reset & Save:** Toggle **Chords** or **Strum** on the left. Whenever you modify transpose, capo, or scroll speed, **Reset** and **Save** appear on the right to restore song defaults or store your personal preferences across devices.
 * **Chords Strip:** Tap **Chords** to show or hide the horizontal strip of all chord diagrams used in the song. Tap any chord directly in the lyrics or bar progressions to view all voicings and fingerings.
 * **Visual Strumming Pattern (Single-Row, No Horizontal Scroll):** When a song includes a strumming pattern, tap **Strum** to open a responsive single-row SVG strumming timeline (`↓` Down, `↑` Up, `✕` Mute, `·` Rest) scaled cleanly to fit your screen width across `8th (1 & 2 &)`, `16th (1 e & a)`, `3/4`, or `6/8` beat grids, complete with a dashed half-bar divider and an optional proportional **Half Bar** row aligned beneath Beats 1–2.
-* **BPM Metronome Toggle:** If a song has a BPM tag (e.g., `♩ 92 BPM`), tap it to start the metronome at that tempo. Tap it again to stop—pausing auto-scroll or leaving the song also stops it automatically.
+* **BPM Metronome Toggle:** If a song has a BPM tag (e.g., `♩ 92 BPM`), tap it to start the metronome at that tempo. Tap it again to stop—pausing auto-scroll or leaving the song also stops a song-started metronome automatically.
 * **Song Tuning Shortcut:** If a song uses an alternate tuning (e.g., `🎸 Drop D`, `🎸 Half-Step Down (Eb)`), tap the tuning chip to jump straight to the **Tuner** pre-set to that tuning.
 * **Song Options Menu (`⋮`):** Tap **`⋮`** in the top-right header to access **Edit Song** and **Share Song**.
 * **Hybrid Auto-Scroll:** Choose your scroll mode from the floating bottom dock:
   * **Auto:** Smooth auto-scroll controlled by **Speed**. Tap **▶ Scroll** (or **double-tap** anywhere on the lyrics) to start or pause.
   * **Mic Sound:** Listens to your guitar via microphone—scrolls smoothly while you play and automatically pauses when you stop.
-  * **Mic Chord:** Follows each chord in order with smart catch-up lookahead if you move quickly through bars. **Tap any lyric line** while listening to sync immediately to your current position.
-  * Manually scrolling with your finger or mouse wheel temporarily yields auto-scroll so you can reposition anytime. Tap **↑** to return to the top. The screen stays awake automatically while scrolling.
+  * **Mic Chord:** Follows each chord in order with smart catch-up lookahead and **repeat-aware bar tracking**—repeated bar lines (such as `×2` or `×4`) loop through the required passes (e.g., `1/2`, `2/2`) before advancing. While Mic Chord is active, **tap any chord or lyric line** to sync immediately to that exact position (tapping the active chord on a repeated bar cycles to the next pass).
+  * Manually scrolling with your finger or mouse wheel temporarily yields auto-scroll so you can reposition anytime. Tap **↑** to return to the top. The screen stays awake automatically while scrolling, and switching apps or locking your screen automatically pauses active microphone listening, auto-scroll, and the metronome for privacy and battery safety.
 
 ---
 
@@ -100,7 +100,7 @@ Open the **Tuner** tab in the bottom bar to tune your guitar offline:
 * **Unified Guitar Headstock & Chromatic Tuner:** Tap **Start Mic** and pluck a string. The single-screen tuner displays the detected note, frequency (`Hz`), cents offset (`¢`), live meter needle, and lights up the matching string and peg on the 3+3 guitar headstock—**amber** when flat/sharp and **green** when in tune (`±5¢`).
 * **Tuning Presets:** Switch between **Standard**, **Drop D**, **Half-Step Down (Eb)**, **Full-Step Down (D)**, **Open G**, and **DADGAD** (your last-used preset is remembered automatically).
 * **A4 Calibration:** Adjust reference pitch between `440 Hz`, `432 Hz`, `442 Hz`, and `444 Hz`.
-* **Target String Lock:** Tap any of the 6 tuning pegs on the headstock (or tap **🔓 Auto**) to lock onto a single string (`🔒`) when tuning loose or newly restrung strings. Tap the locked peg again—or tap the lock button—to return to Auto Detect.
+* **Target String Lock:** Tap any of the 6 tuning pegs on the headstock (or tap **🔓 Auto**) to lock onto a single string (`🔒`) when tuning loose or newly restrung strings. Tap the locked peg again—or tap the lock button—to return to Auto Detect. Switching apps or locking your screen automatically turns off the microphone.
 
 ---
 
@@ -110,7 +110,7 @@ Open the **Metronome** tab in the bottom bar to practice in time:
 
 * **Tempo Control:** Adjust from `30` to `240` BPM using the slider, `−5` / `−` / `+` / `+5` buttons, or quick preset chips (`60`, `80`, `100`, `120`, `140`).
 * **Tap Tempo:** Tap **Tap Tempo** repeatedly along with a song to calculate its BPM automatically.
-* **Time Signatures & Subdivisions:** Pick `4/4`, `3/4`, `6/8`, `2/4`, or `1/4`, add **Eighth (2x)** or **Triplet (3x)** subdivisions, toggle **Accent Beat 1**, and adjust the volume slider.
+* **Time Signatures & Subdivisions:** Pick `4/4`, `3/4`, `6/8`, `2/4`, or `1/4`, add **Eighth (2x)** or **Triplet (3x)** subdivisions, toggle **Accent Beat 1**, and adjust the volume slider. The metronome pauses automatically if you switch apps or lock your screen.
 
 ---
 
@@ -120,9 +120,9 @@ Open the **My Songs** tab and tap **+ Song** (or open a song and choose **Edit S
 
 1. **Song Details:** Fill in the **Song Title** (required), Artist, Key (Major or Minor, including flat keys), Capo, BPM, Tuning (dropdown presets), Tags (comma-separated), and Personal Notes.
 2. **Tap-to-Build Visual Strumming Editor:**
-   * Choose a **Beat Grid** (`Auto`, `8th (1 & 2 &)`, `16th (1 e & a)`, `3/4`, or `6/8`).
+   * Choose a **Beat Grid** (`Auto`, `8th (1 & 2 &)`, `16th (1 e & a)`, `3/4`, or `6/8`). Switching between `8th` and `16th` automatically remaps your existing strokes so beat timing stays aligned.
    * **Tap any beat slot** directly in the **Full Bar** or optional **Half Bar** visual grid to cycle through `· (Rest) → ↓ (Down) → ↑ (Up) → ✕ (Mute)`—no manual dash counting required.
-   * You can also apply quick presets (`8th Folk`, `8th Pop`, `16th Pop`), tap **Clear**, or type patterns directly into the Full Bar / Half Bar text inputs (both stay synced automatically).
+   * Apply quick presets (`8th Folk`, `8th Pop`, `16th Pop`), use the separate **Clear** button on either the Full Bar or Half Bar row, or type patterns directly into the text inputs (both stay synced automatically).
 3. **Quick Insert Chips:** Tap any chord chip above the editor to insert `[Chord]`, tap **`* ↓`** (single strum), **`x ↓✕`** (strum & mute), or **`N.C.`** (no chord), tap **`| Bar`** or **`/ Beat`** to build bar dividers, or tap `{Intro}`, `{Verse}`, `{Chorus}`, `{Bridge}`, or `{Solo}` for section headings.
 4. **Bars & Strumming Articulations (Anywhere in the Song):**
    * **Chord-only Bar Progressions (`{Intro}`, `{Solo}`, breaks):** `| [G] | [Em] | [C] [D] | [G] | x2` (1 chord per bar = Full Bar, 2 chords in 1 bar = Half Bar shown with `·`, `%` repeats the previous bar, `/` marks beats).
@@ -174,7 +174,7 @@ Sign in, open any song, tap **`⋮`** in the top-right header, and select **Shar
 Tap **⚙** in the top-right corner to open **Settings**:
 
 * **Performance & Display:** Customize **Show Chords Strip by default**, **Show Strumming Strip by default**, **3-second auto-scroll countdown** (off by default), **Auto-transpose chord shapes for Capo**, **Keep screen awake while viewing songs**, and **Left-handed chord diagrams**, then tap **Save Settings** to apply your changes.
-* **Offline Access & Automatic Updates:** After your first visit, the app, Chords Library, Guitar Tuner, Metronome, Library cache, and your cached **My Songs** work without an internet connection. Personal edits made offline sync automatically when you reconnect, and new app updates install and apply automatically in the background (waiting safely if you are in the middle of editing a song).
+* **Offline Access & Automatic Updates:** After your first visit, the app, Chords Library, Guitar Tuner, Metronome, Library cache, and your cached **My Songs** work without an internet connection. Personal edits made offline sync automatically in batches when you reconnect, and new app updates install and apply automatically in the background (waiting safely if you are in the middle of editing a song).
 * **Backup & Restore:** Tap **Download Backup** to save a `.json` copy of **My Songs** to your device, or **Restore Backup** to merge songs from a saved backup file.
 
 ---

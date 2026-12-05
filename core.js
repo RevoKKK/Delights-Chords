@@ -7,6 +7,7 @@ import {
   renderInteractiveStrumEditorHtml,
   parseStrumSteps,
   serializeStrumSteps,
+  remapStrumSteps,
   parseChordToken,
   convertChordsOverLyrics,
   extractPlainLyrics,
@@ -51,7 +52,7 @@ import {
   getAudioScrollMode
 } from './audio-scroll.js';
 
-export const APP_VERSION = 'v0.0.5';
+export const APP_VERSION = 'v0.0.6';
 
 // ============================================================
 // 1. FIREBASE & GOOGLE IDENTITY CONFIG
@@ -119,7 +120,8 @@ const state = {
   editorMode: 'text', // 'text' | 'tap' | 'preview'
   tapGranularity: 'word', // 'word' | 'syllable'
   tapActiveChord: 'G',
-  activeStrumField: 'edStrumming', // 'edStrumming' | 'edStrummingHalf'
+  edLastStrumGrid: 'auto',
+  lastEditorUsedChordsSig: '',
   editorSnapshot: '',
 
   // History & Modal navigation state
@@ -213,7 +215,9 @@ let confirmSkipHistoryOnOk = false;
 let lastBodyTapTime = 0;
 let lastBodyTapX = 0;
 let lastBodyTapY = 0;
+let lyricSyncTimer = null;
 let quickChipsTimer = null;
+let lastQuotaWarnTs = 0;
 
 // ============================================================
 // 3. DOM HELPERS, ROLE CHECKS & CUSTOM CONFIRM
@@ -227,6 +231,30 @@ function showToast(msg) {
   el.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+function blurEl(el) {
+  if (el && typeof el.blur === 'function') {
+    el.blur();
+  }
+}
+
+function safeLocalStorageSet(key, value) {
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch (err) {
+    console.warn(`LocalStorage write failed for ${key}:`, err);
+    const isQuota = err?.name === 'QuotaExceededError' || err?.code === 22 || err?.code === 1014;
+    if (isQuota) {
+      const now = Date.now();
+      if (now - lastQuotaWarnTs > 8000) {
+        lastQuotaWarnTs = now;
+        showToast('Offline cache is full — cloud sync remains active; download a JSON backup in Settings.');
+      }
+    }
+    return false;
+  }
 }
 
 function setAuthStatus(msg = '') {
@@ -675,45 +703,25 @@ function clearLocalUserCache() {
 }
 
 function saveLocalLibrary() {
-  try {
-    localStorage.setItem(STORAGE_LIBRARY_KEY, JSON.stringify(state.librarySongs));
-  } catch (e) {
-    console.warn('Failed to cache library locally:', e);
-  }
+  safeLocalStorageSet(STORAGE_LIBRARY_KEY, JSON.stringify(state.librarySongs));
 }
 
 function saveLocalPersonalSongs() {
-  try {
-    localStorage.setItem(STORAGE_SONGS_KEY, JSON.stringify(state.personalSongs));
-  } catch (e) {
-    console.warn('Failed to save personal songs locally:', e);
-  }
+  safeLocalStorageSet(STORAGE_SONGS_KEY, JSON.stringify(state.personalSongs));
 }
 
 function saveLocalSongPrefs() {
-  try {
-    localStorage.setItem(STORAGE_SONG_PREFS_KEY, JSON.stringify(state.songPrefs));
-  } catch (e) {
-    console.warn('Failed to save song prefs locally:', e);
-  }
+  safeLocalStorageSet(STORAGE_SONG_PREFS_KEY, JSON.stringify(state.songPrefs));
 }
 
 function savePendingQueues() {
-  try {
-    localStorage.setItem(STORAGE_DIRTY_KEY, JSON.stringify(Array.from(state.dirtyIds)));
-    localStorage.setItem(STORAGE_DELETED_KEY, JSON.stringify(Array.from(state.deletedIds)));
-    localStorage.setItem(STORAGE_DIRTY_PREFS_KEY, JSON.stringify(Array.from(state.dirtyPrefIds)));
-  } catch (e) {
-    console.warn('Failed to save pending sync queues:', e);
-  }
+  safeLocalStorageSet(STORAGE_DIRTY_KEY, JSON.stringify(Array.from(state.dirtyIds)));
+  safeLocalStorageSet(STORAGE_DELETED_KEY, JSON.stringify(Array.from(state.deletedIds)));
+  safeLocalStorageSet(STORAGE_DIRTY_PREFS_KEY, JSON.stringify(Array.from(state.dirtyPrefIds)));
 }
 
 function savePrefs() {
-  try {
-    localStorage.setItem(STORAGE_PREFS_KEY, JSON.stringify(state.prefs));
-  } catch (e) {
-    console.warn('Failed to save prefs:', e);
-  }
+  safeLocalStorageSet(STORAGE_PREFS_KEY, JSON.stringify(state.prefs));
 }
 
 function getStoredOwnerUid() {
@@ -726,7 +734,7 @@ function getStoredOwnerUid() {
 
 function setStoredOwnerUid(uid) {
   try {
-    if (uid) localStorage.setItem(STORAGE_OWNER_KEY, uid);
+    if (uid) safeLocalStorageSet(STORAGE_OWNER_KEY, uid);
     else localStorage.removeItem(STORAGE_OWNER_KEY);
   } catch {}
 }
@@ -747,7 +755,7 @@ function getStoredOwnerMeta() {
 function setStoredOwnerMeta(user) {
   try {
     if (user && user.uid) {
-      localStorage.setItem(STORAGE_OWNER_META_KEY, JSON.stringify({
+      safeLocalStorageSet(STORAGE_OWNER_META_KEY, JSON.stringify({
         uid: user.uid,
         email: user.email || '',
         displayName: user.displayName || ''
@@ -759,14 +767,16 @@ function setStoredOwnerMeta(user) {
 }
 
 function applyFontSize() {
-  const clamped = Math.max(12, Math.min(28, Number(state.prefs.fontSize) || 17));
+  const num = Number(state.prefs.fontSize);
+  const clamped = Math.max(12, Math.min(28, Number.isFinite(num) ? num : 17));
   state.prefs.fontSize = clamped;
   document.documentElement.style.setProperty('--sheet-font-size', `${clamped}px`);
   if ($('fontSizeVal')) $('fontSizeVal').textContent = String(clamped);
 }
 
 function syncSpeedControlsUI() {
-  const val = Math.max(1, Math.min(100, Number(state.viewScrollSpeed) || 35));
+  const num = Number(state.viewScrollSpeed);
+  const val = Math.max(1, Math.min(100, Number.isFinite(num) ? Math.round(num) : 35));
   state.viewScrollSpeed = val;
   if ($('scrollSpeedVal')) $('scrollSpeedVal').textContent = String(val);
   const slider = $('scrollSpeedSlider');
@@ -778,8 +788,31 @@ function syncSpeedControlsUI() {
 }
 
 // ============================================================
-// 5. FIREBASE INIT, DIRECT GIS AUTH & FIRESTORE SYNC
+// 5. FIREBASE INIT, DIRECT GIS AUTH & BATCHED FIRESTORE SYNC
 // ============================================================
+async function commitBatchOps(ops) {
+  if (!ops.length || !state.fbReady || !state.user) return [];
+  const { writeBatch } = state.fb.fsMod;
+  const CHUNK = 400;
+  const committed = [];
+
+  for (let i = 0; i < ops.length; i += CHUNK) {
+    const slice = ops.slice(i, i + CHUNK);
+    const batch = writeBatch(state.db);
+    for (const op of slice) {
+      if (op.type === 'delete') batch.delete(op.ref);
+      else batch.set(op.ref, op.data);
+    }
+    try {
+      await batch.commit();
+      committed.push(...slice);
+    } catch (e) {
+      console.warn('Batch sync commit skipped:', e);
+    }
+  }
+  return committed;
+}
+
 async function initFirebase() {
   if (state.fbReady || state.fbInitializing) return;
 
@@ -1122,6 +1155,27 @@ function updateSyncPill() {
   }
 }
 
+function applyRemoteSongControlSync(prevSong, updated) {
+  let controlsChanged = false;
+  if (prevSong) {
+    const prevEff = getEffectiveSongPrefs(prevSong);
+    const nextEff = getEffectiveSongPrefs(updated);
+    if (state.viewScrollSpeed === prevEff.scrollSpeed && nextEff.scrollSpeed !== prevEff.scrollSpeed) {
+      state.viewScrollSpeed = nextEff.scrollSpeed;
+      controlsChanged = true;
+    }
+    if (state.viewCapo === prevEff.capo && nextEff.capo !== prevEff.capo) {
+      state.viewCapo = nextEff.capo;
+      controlsChanged = true;
+    }
+    if (state.viewTranspose === prevEff.transposeOffset && nextEff.transposeOffset !== prevEff.transposeOffset) {
+      state.viewTranspose = nextEff.transposeOffset;
+      controlsChanged = true;
+    }
+  }
+  return controlsChanged;
+}
+
 function startLibrarySync() {
   if (state.unsubLibrary) {
     state.unsubLibrary();
@@ -1148,24 +1202,7 @@ function startLibrarySync() {
     } else if (state.view === 'song' && !state.sharedSong && state.currentSongSource === 'library' && state.currentSongId) {
       const updated = getSongById(state.currentSongId, 'library');
       if (updated) {
-        const prevSong = prevLibMap.get(updated.id);
-        let controlsChanged = false;
-        if (prevSong) {
-          const prevEff = getEffectiveSongPrefs(prevSong);
-          const nextEff = getEffectiveSongPrefs(updated);
-          if (state.viewScrollSpeed === prevEff.scrollSpeed && nextEff.scrollSpeed !== prevEff.scrollSpeed) {
-            state.viewScrollSpeed = nextEff.scrollSpeed;
-            controlsChanged = true;
-          }
-          if (state.viewCapo === prevEff.capo && nextEff.capo !== prevEff.capo) {
-            state.viewCapo = nextEff.capo;
-            controlsChanged = true;
-          }
-          if (state.viewTranspose === prevEff.transposeOffset && nextEff.transposeOffset !== prevEff.transposeOffset) {
-            state.viewTranspose = nextEff.transposeOffset;
-            controlsChanged = true;
-          }
-        }
+        const controlsChanged = applyRemoteSongControlSync(prevLibMap.get(updated.id), updated);
         renderSongView(updated, controlsChanged);
       } else {
         state.currentSongId = null;
@@ -1194,15 +1231,16 @@ function stopPersonalSync() {
 async function flushPendingCloudSync() {
   if (!state.fbReady || !state.user) return;
   const uid = state.user.uid;
-  const { doc, setDoc, deleteDoc } = state.fb.fsMod;
+  const { doc } = state.fb.fsMod;
+  const ops = [];
 
   for (const id of Array.from(state.deletedIds)) {
-    try {
-      await deleteDoc(doc(state.db, 'users', uid, 'songs', id));
-      state.deletedIds.delete(id);
-    } catch (e) {
-      console.warn('Pending cloud delete skipped:', e);
-    }
+    ops.push({
+      queue: 'deleted',
+      id,
+      type: 'delete',
+      ref: doc(state.db, 'users', uid, 'songs', id)
+    });
   }
 
   for (const id of Array.from(state.dirtyIds)) {
@@ -1211,29 +1249,31 @@ async function flushPendingCloudSync() {
       state.dirtyIds.delete(id);
       continue;
     }
-    try {
-      await setDoc(doc(state.db, 'users', uid, 'songs', song.id), song);
-      state.dirtyIds.delete(id);
-    } catch (e) {
-      console.warn('Pending cloud save skipped:', e);
-    }
+    ops.push({
+      queue: 'dirty',
+      id,
+      type: 'set',
+      ref: doc(state.db, 'users', uid, 'songs', song.id),
+      data: song
+    });
   }
 
   for (const songId of Array.from(state.dirtyPrefIds)) {
     const prefDoc = state.songPrefs[songId];
-    try {
-      const ref = doc(state.db, 'users', uid, 'song_prefs', songId);
-      if (prefDoc && Object.keys(prefDoc).length > 0) {
-        await setDoc(ref, prefDoc);
-      } else {
-        await deleteDoc(ref);
-      }
-      state.dirtyPrefIds.delete(songId);
-    } catch (e) {
-      console.warn('Pending prefs sync skipped:', e);
+    const ref = doc(state.db, 'users', uid, 'song_prefs', songId);
+    if (prefDoc && Object.keys(prefDoc).length > 0) {
+      ops.push({ queue: 'pref', id: songId, type: 'set', ref, data: prefDoc });
+    } else {
+      ops.push({ queue: 'pref', id: songId, type: 'delete', ref });
     }
   }
 
+  const committed = await commitBatchOps(ops);
+  for (const op of committed) {
+    if (op.queue === 'deleted') state.deletedIds.delete(op.id);
+    else if (op.queue === 'dirty') state.dirtyIds.delete(op.id);
+    else if (op.queue === 'pref') state.dirtyPrefIds.delete(op.id);
+  }
   savePendingQueues();
 }
 
@@ -1242,7 +1282,7 @@ async function startPersonalSync(uid) {
     state.unsubPersonal();
     state.unsubPersonal = null;
   }
-  const { collection, onSnapshot, doc, setDoc, deleteDoc } = state.fb.fsMod;
+  const { collection, onSnapshot, doc } = state.fb.fsMod;
   const colRef = collection(state.db, 'users', uid, 'songs');
 
   const prevOwner = getStoredOwnerUid();
@@ -1265,21 +1305,23 @@ async function startPersonalSync(uid) {
 
   let firstSnap = true;
   state.unsubPersonal = onSnapshot(colRef, async snap => {
+    const prevPersonalMap = new Map(state.personalSongs.map(s => [s.id, s]));
     const cloudMap = new Map();
     snap.forEach(d => cloudMap.set(d.id, normalizeSong({ id: d.id, ...d.data(), source: 'personal' }, 'personal')));
 
     if (firstSnap) {
       firstSnap = false;
+      const mergeOps = [];
 
       for (const delId of Array.from(state.deletedIds)) {
         if (cloudMap.has(delId)) {
           cloudMap.delete(delId);
-          try {
-            await deleteDoc(doc(state.db, 'users', uid, 'songs', delId));
-            state.deletedIds.delete(delId);
-          } catch (e) {
-            console.warn('Merge delete skipped:', e);
-          }
+          mergeOps.push({
+            queue: 'deleted',
+            id: delId,
+            type: 'delete',
+            ref: doc(state.db, 'users', uid, 'songs', delId)
+          });
         } else {
           state.deletedIds.delete(delId);
         }
@@ -1294,17 +1336,25 @@ async function startPersonalSync(uid) {
 
         if (shouldPush) {
           cloudMap.set(localSong.id, localSong);
-          try {
-            await setDoc(doc(state.db, 'users', uid, 'songs', localSong.id), localSong);
-            state.dirtyIds.delete(localSong.id);
-          } catch (e) {
-            console.warn('Merge upload skipped:', e);
-          }
+          mergeOps.push({
+            queue: 'dirty',
+            id: localSong.id,
+            type: 'set',
+            ref: doc(state.db, 'users', uid, 'songs', localSong.id),
+            data: localSong
+          });
         } else if (state.dirtyIds.has(localSong.id)) {
           state.dirtyIds.delete(localSong.id);
         }
       }
 
+      if (mergeOps.length) {
+        const committed = await commitBatchOps(mergeOps);
+        for (const op of committed) {
+          if (op.queue === 'deleted') state.deletedIds.delete(op.id);
+          else if (op.queue === 'dirty') state.dirtyIds.delete(op.id);
+        }
+      }
       savePendingQueues();
     } else {
       for (const delId of state.deletedIds) {
@@ -1329,7 +1379,8 @@ async function startPersonalSync(uid) {
     } else if (state.view === 'song' && !state.sharedSong && state.currentSongSource === 'personal' && state.currentSongId) {
       const updated = getSongById(state.currentSongId, 'personal');
       if (updated) {
-        renderSongView(updated, false);
+        const controlsChanged = applyRemoteSongControlSync(prevPersonalMap.get(updated.id), updated);
+        renderSongView(updated, controlsChanged);
       } else {
         state.currentSongId = null;
         state.currentSongSource = null;
@@ -1348,7 +1399,7 @@ function startUserPrefsSync(uid) {
     state.unsubPrefs();
     state.unsubPrefs = null;
   }
-  const { collection, onSnapshot, doc, setDoc, deleteDoc } = state.fb.fsMod;
+  const { collection, onSnapshot, doc } = state.fb.fsMod;
   const colRef = collection(state.db, 'users', uid, 'song_prefs');
 
   let firstSnap = true;
@@ -1359,6 +1410,7 @@ function startUserPrefsSync(uid) {
       nextPrefs[d.id] = d.data() || {};
     });
 
+    const mergeOps = [];
     for (const songId of Array.from(state.dirtyPrefIds)) {
       const localPref = prevPrefs[songId];
       const cloudPref = nextPrefs[songId];
@@ -1373,16 +1425,11 @@ function startUserPrefsSync(uid) {
         }
 
         if (firstSnap) {
-          try {
-            const ref = doc(state.db, 'users', uid, 'song_prefs', songId);
-            if (localPref && Object.keys(localPref).length > 0) {
-              await setDoc(ref, localPref);
-            } else {
-              await deleteDoc(ref);
-            }
-            state.dirtyPrefIds.delete(songId);
-          } catch (e) {
-            console.warn('Queued pref merge skipped:', e);
+          const ref = doc(state.db, 'users', uid, 'song_prefs', songId);
+          if (localPref && Object.keys(localPref).length > 0) {
+            mergeOps.push({ id: songId, type: 'set', ref, data: localPref });
+          } else {
+            mergeOps.push({ id: songId, type: 'delete', ref });
           }
         }
       } else if (firstSnap) {
@@ -1392,6 +1439,10 @@ function startUserPrefsSync(uid) {
 
     if (firstSnap) {
       firstSnap = false;
+      if (mergeOps.length) {
+        const committed = await commitBatchOps(mergeOps);
+        for (const op of committed) state.dirtyPrefIds.delete(op.id);
+      }
       savePendingQueues();
     }
 
@@ -1486,7 +1537,8 @@ async function persistLibraryDefaultSpeed(song, scrollSpeed) {
     throw new Error('Cloud connection required to update Library default');
   }
 
-  const clamped = Math.max(1, Math.min(100, Number(scrollSpeed) || 35));
+  const num = Number(scrollSpeed);
+  const clamped = Math.max(1, Math.min(100, Number.isFinite(num) ? Math.round(num) : 35));
   const { doc, setDoc } = state.fb.fsMod;
   await setDoc(doc(state.db, 'library_songs', song.id), { scrollSpeed: clamped }, { merge: true });
 
@@ -2403,7 +2455,8 @@ function setAudioStatusPill({ text = '', state: pillState = 'hidden' } = {}) {
 }
 
 function getScrollPxPerSec(speedVal) {
-  const clamped = Math.max(1, Math.min(100, Number(speedVal) || 35));
+  const num = Number(speedVal);
+  const clamped = Math.max(1, Math.min(100, Number.isFinite(num) ? num : 35));
   const norm = (clamped - 1) / 99;
   return 4 + Math.pow(norm, 1.35) * 50;
 }
@@ -2454,7 +2507,7 @@ function startScrollLoop() {
 
 async function toggleAutoScroll() {
   if (state.scrolling || state.countdownTimer || isAudioScrollRunning()) {
-    stopAutoScroll({ stopMetro: true });
+    stopAutoScroll({ stopMetro: state.songBpmMetroActive });
     return;
   }
 
@@ -2536,6 +2589,10 @@ async function toggleAutoScroll() {
 }
 
 function stopAutoScroll({ stopMetro = false } = {}) {
+  if (lyricSyncTimer) {
+    clearTimeout(lyricSyncTimer);
+    lyricSyncTimer = null;
+  }
   if (state.countdownTimer) {
     clearInterval(state.countdownTimer);
     state.countdownTimer = null;
@@ -2640,7 +2697,7 @@ function openEditor(song = null, options = {}) {
   const { pushHistory = true } = options;
   state.editingSongId = song ? song.id : null;
   state.editingOriginSource = song ? song.source : null;
-  state.activeStrumField = 'edStrumming';
+  state.lastEditorUsedChordsSig = '';
 
   initTabBuilderGrid(16);
 
@@ -2650,7 +2707,9 @@ function openEditor(song = null, options = {}) {
   $('edCapo').value = song ? song.capo : 0;
   $('edBpm').value = song && song.bpm ? song.bpm : '';
   setEditorTuningValue(song ? song.tuning : 'Standard');
-  $('edStrumGrid').value = song && VALID_STRUM_GRIDS.has(song.strumGrid) ? song.strumGrid : 'auto';
+  const initialGrid = song && VALID_STRUM_GRIDS.has(song.strumGrid) ? song.strumGrid : 'auto';
+  $('edStrumGrid').value = initialGrid;
+  state.edLastStrumGrid = initialGrid;
   $('edStrumming').value = song ? song.strumming : '';
   $('edStrummingHalf').value = song ? song.strummingHalf : '';
   $('edTags').value = song ? song.tags.join(', ') : '';
@@ -2701,6 +2760,8 @@ function renderQuickChordChips() {
   }
 
   const chords = Array.from(chordSet);
+  state.lastEditorUsedChordsSig = chords.join(',');
+
   const sections = ['{Intro}', '{Verse}', '{Chorus}', '{Bridge}', '{Solo}'];
   const inTap = state.editorMode === 'tap';
 
@@ -2785,10 +2846,10 @@ function applyArticulationAtCursor(textarea, suffix) {
   showToast(`Tap a chord first, then tap ${suffix === '*' ? '* ↓' : 'x ↓✕'} to mark it`);
 }
 
-// --- Tap-to-Place Chord Mode (Word + Syllable Support) ---
+// --- Tap-to-Place Chord Mode (Word + Syllable, Inline | Guard, Single-Line DOM Updates) ---
 function tokenizeLyricLineForTap(line, granularity = 'word') {
   const tokens = [];
-  const re = /\[([^\]]+)\]|(\s+|[^\s\[\]]+)/g;
+  const re = /\[([^\]]+)\]|(\|)|(\s+|[^\s\[\]|]+)/g;
   let pendingChord = '';
   let m;
 
@@ -2798,8 +2859,14 @@ function tokenizeLyricLineForTap(line, granularity = 'word') {
         tokens.push({ chord: pendingChord, text: '' });
       }
       pendingChord = m[1].trim();
-    } else if (m[2] !== undefined) {
-      const part = m[2];
+    } else if (m[2] === '|') {
+      if (pendingChord) {
+        tokens.push({ chord: pendingChord, text: '' });
+        pendingChord = '';
+      }
+      tokens.push({ chord: '', text: '|', isBar: true });
+    } else if (m[3] !== undefined) {
+      const part = m[3];
       if (/^\s+$/.test(part)) {
         if (pendingChord) {
           tokens.push({ chord: pendingChord, text: '' });
@@ -2830,6 +2897,24 @@ function rebuildLineFromTapTokens(tokens) {
     .filter(t => t.chord || t.text)
     .map(t => (t.chord ? `[${t.chord}]` : '') + t.text)
     .join('');
+}
+
+function buildTapLineInnerHtml(line, lineIdx) {
+  const isSyl = state.tapGranularity === 'syllable';
+  const tokens = tokenizeLyricLineForTap(line, state.tapGranularity);
+  const pieces = tokens.map((tok, tokIdx) => {
+    if (tok.isSpace) return '<span class="tap-space" aria-hidden="true"></span>';
+    if (tok.isBar) return '<span class="tap-bar-sep" aria-hidden="true"></span>';
+    const pill = tok.chord
+      ? `<button type="button" class="tap-chord-pill" data-tap-remove="${lineIdx}:${tokIdx}" title="Tap to remove chord">${escapeHtml(tok.chord)} ✕</button>`
+      : '';
+    const word = tok.text
+      ? `<button type="button" class="tap-word${isSyl ? ' is-syl' : ''}" data-tap-place="${lineIdx}:${tokIdx}">${escapeHtml(tok.text)}</button>`
+      : '';
+    return `<span class="tap-token">${pill}${word}</span>`;
+  }).join('');
+
+  return `${pieces}<button type="button" class="tap-end-slot" data-tap-append="${lineIdx}" title="Add chord at end of line">+ ${escapeHtml(state.tapActiveChord)}</button>`;
 }
 
 function renderTapEditor() {
@@ -2880,24 +2965,7 @@ function renderTapEditor() {
       return;
     }
 
-    const tokens = tokenizeLyricLineForTap(line, state.tapGranularity);
-    const pieces = tokens.map((tok, tokIdx) => {
-      if (tok.isSpace) return '<span class="tap-space" aria-hidden="true"></span>';
-      const pill = tok.chord
-        ? `<button type="button" class="tap-chord-pill" data-tap-remove="${lineIdx}:${tokIdx}" title="Tap to remove chord">${escapeHtml(tok.chord)} ✕</button>`
-        : '';
-      const word = tok.text
-        ? `<button type="button" class="tap-word${isSyl ? ' is-syl' : ''}" data-tap-place="${lineIdx}:${tokIdx}">${escapeHtml(tok.text)}</button>`
-        : '';
-      return `<span class="tap-token">${pill}${word}</span>`;
-    }).join('');
-
-    html.push(`
-      <div class="tap-line${isSyl ? ' syl-mode' : ''}">
-        ${pieces}
-        <button type="button" class="tap-end-slot" data-tap-append="${lineIdx}" title="Add chord at end of line">+ ${escapeHtml(state.tapActiveChord)}</button>
-      </div>
-    `);
+    html.push(`<div class="tap-line${isSyl ? ' syl-mode' : ''}" data-tap-line="${lineIdx}">${buildTapLineInnerHtml(line, lineIdx)}</div>`);
   });
 
   container.innerHTML = html.join('');
@@ -2906,12 +2974,31 @@ function renderTapEditor() {
 function updateTapLine(lineIdx, mutator) {
   const lines = $('edContent').value.replace(/\r\n?/g, '\n').split('\n');
   if (lineIdx < 0 || lineIdx >= lines.length) return;
+
   const tokens = tokenizeLyricLineForTap(lines[lineIdx], state.tapGranularity);
   mutator(tokens);
-  lines[lineIdx] = rebuildLineFromTapTokens(tokens);
+  const nextLine = rebuildLineFromTapTokens(tokens);
+  lines[lineIdx] = nextLine;
   $('edContent').value = lines.join('\n');
-  renderQuickChordChips();
-  renderTapEditor();
+
+  // Patch only the edited line's DOM to preserve scroll position and avoid full-song thrashing
+  const lineEl = $('tapEditorLines')?.querySelector(`[data-tap-line="${lineIdx}"]`);
+  if (lineEl) {
+    lineEl.innerHTML = buildTapLineInnerHtml(nextLine, lineIdx);
+  } else {
+    renderTapEditor();
+  }
+
+  // Only rebuild quick chord chips if the set of chords used in the song actually changed
+  const key = $('edKey').value || 'G';
+  const nextSet = new Set(getChordsForKey(key));
+  for (const c of extractUsedChordsFromEditor()) nextSet.add(c);
+  const activeParsed = parseChordToken(state.tapActiveChord);
+  if (activeParsed.playable && activeParsed.base) nextSet.add(activeParsed.base);
+  const nextSig = Array.from(nextSet).join(',');
+  if (nextSig !== state.lastEditorUsedChordsSig) {
+    renderQuickChordChips();
+  }
 }
 
 // --- Visual Guitar Tab Builder ---
@@ -3216,22 +3303,16 @@ async function handleRestoreFile(file, targetSource = 'personal') {
       savePendingQueues();
 
       if (state.fbReady && state.user) {
-        const { doc, writeBatch } = state.fb.fsMod;
+        const { doc } = state.fb.fsMod;
         const uid = state.user.uid;
-        const CHUNK = 400;
-        for (let i = 0; i < restoredList.length; i += CHUNK) {
-          const slice = restoredList.slice(i, i + CHUNK);
-          const batch = writeBatch(state.db);
-          for (const s of slice) {
-            batch.set(doc(state.db, 'users', uid, 'songs', s.id), s);
-          }
-          try {
-            await batch.commit();
-            for (const s of slice) state.dirtyIds.delete(s.id);
-          } catch (e) {
-            console.warn('Batch restore commit queued locally:', e);
-          }
-        }
+        const ops = restoredList.map(s => ({
+          id: s.id,
+          type: 'set',
+          ref: doc(state.db, 'users', uid, 'songs', s.id),
+          data: s
+        }));
+        const committed = await commitBatchOps(ops);
+        for (const op of committed) state.dirtyIds.delete(op.id);
         savePendingQueues();
       }
     }
@@ -3272,9 +3353,13 @@ function bindEvents() {
     }
   });
 
-  $('btnBack').addEventListener('click', goBack);
+  $('btnBack').addEventListener('click', e => {
+    blurEl(e.currentTarget);
+    goBack();
+  });
 
-  const handleAddSongClick = () => {
+  const handleAddSongClick = e => {
+    blurEl(e.currentTarget);
     if (!isSignedIn()) {
       promptSignIn('Sign in to add your own songs');
       return;
@@ -3287,6 +3372,7 @@ function bindEvents() {
   // Header Song Action Dropdown Menu (⋮)
   $('btnSongMenu').addEventListener('click', e => {
     e.stopPropagation();
+    blurEl(e.currentTarget);
     toggleSongMenu();
   });
 
@@ -3306,7 +3392,8 @@ function bindEvents() {
     copyCurrentSongToLibrary();
   });
 
-  $('btnSaveSharedCopy').addEventListener('click', async () => {
+  $('btnSaveSharedCopy').addEventListener('click', async e => {
+    blurEl(e.currentTarget);
     if (!state.sharedSong) return;
     if (!isSignedIn()) {
       promptSignIn('Sign in to save a copy to My Songs');
@@ -3329,12 +3416,16 @@ function bindEvents() {
     openSong(saved, false, { pushHistory: false });
   });
 
-  $('btnSettings').addEventListener('click', () => openModal('modalSettings'));
+  $('btnSettings').addEventListener('click', e => {
+    blurEl(e.currentTarget);
+    openModal('modalSettings');
+  });
 
   // Bottom Navigation Tabs (Library | My Songs | Chords | Tuner | Metronome)
   $('bottomNav').addEventListener('click', e => {
     const btn = e.target.closest('[data-nav]');
     if (!btn) return;
+    blurEl(btn);
     navigateToMainTab(btn.dataset.nav);
   });
 
@@ -3353,7 +3444,8 @@ function bindEvents() {
     renderLibrary();
   });
 
-  $('btnClearSearch').addEventListener('click', () => {
+  $('btnClearSearch').addEventListener('click', e => {
+    blurEl(e.currentTarget);
     state.search = '';
     $('searchInput').value = '';
     $('btnClearSearch').classList.add('hidden');
@@ -3361,6 +3453,7 @@ function bindEvents() {
   });
 
   $('btnFilterFav').addEventListener('click', e => {
+    blurEl(e.currentTarget);
     if (!isSignedIn()) {
       promptSignIn('Sign in to filter Favorites');
       return;
@@ -3372,6 +3465,7 @@ function bindEvents() {
   });
 
   $('sortSelect').addEventListener('change', e => {
+    blurEl(e.currentTarget);
     state.sortBy = e.target.value;
     renderLibrary();
   });
@@ -3379,6 +3473,7 @@ function bindEvents() {
   $('tagFilterRow').addEventListener('click', e => {
     const btn = e.target.closest('[data-tag]');
     if (!btn) return;
+    blurEl(btn);
     state.selectedTag = btn.dataset.tag;
     renderLibrary();
   });
@@ -3387,6 +3482,7 @@ function bindEvents() {
     const favBtn = e.target.closest('[data-fav-id]');
     if (favBtn) {
       e.stopPropagation();
+      blurEl(favBtn);
       if (!isSignedIn()) {
         promptSignIn('Sign in to save Favorites');
         return;
@@ -3423,7 +3519,8 @@ function bindEvents() {
     renderChordsLibrary();
   });
 
-  $('btnClearChordSearch').addEventListener('click', () => {
+  $('btnClearChordSearch').addEventListener('click', e => {
+    blurEl(e.currentTarget);
     state.chordLibSearch = '';
     $('chordSearchInput').value = '';
     $('btnClearChordSearch').classList.add('hidden');
@@ -3433,7 +3530,7 @@ function bindEvents() {
   $('chordRootRow').addEventListener('click', e => {
     const btn = e.target.closest('[data-chord-root]');
     if (!btn) return;
-    btn.blur();
+    blurEl(btn);
     state.chordLibRoot = btn.dataset.chordRoot;
     if (state.chordLibSearch) {
       state.chordLibSearch = '';
@@ -3446,7 +3543,7 @@ function bindEvents() {
   $('chordCatRow').addEventListener('click', e => {
     const btn = e.target.closest('[data-chord-cat]');
     if (!btn) return;
-    btn.blur();
+    blurEl(btn);
     state.chordLibCat = btn.dataset.chordCat;
     if (state.chordLibSearch) {
       state.chordLibSearch = '';
@@ -3459,7 +3556,7 @@ function bindEvents() {
   $('chordInKeyBar').addEventListener('click', e => {
     const btn = e.target.closest('[data-key-qual]');
     if (!btn) return;
-    btn.blur();
+    blurEl(btn);
     state.chordLibKeyQual = btn.dataset.keyQual === 'minor' ? 'minor' : 'major';
     renderChordsLibrary();
   });
@@ -3482,7 +3579,7 @@ function bindEvents() {
   $('songMetaRow').addEventListener('click', e => {
     const bpmBtn = e.target.closest('[data-open-bpm]');
     if (bpmBtn) {
-      bpmBtn.blur();
+      blurEl(bpmBtn);
       const bpm = Number(bpmBtn.dataset.openBpm);
       if (!Number.isFinite(bpm)) return;
 
@@ -3502,7 +3599,7 @@ function bindEvents() {
 
     const tuningBtn = e.target.closest('[data-open-tuning]');
     if (tuningBtn) {
-      tuningBtn.blur();
+      blurEl(tuningBtn);
       const presetKey = tuningBtn.dataset.openTuning;
       if (!presetKey || !TUNING_PRESETS[presetKey]) return;
       stopAutoScroll({ stopMetro: state.songBpmMetroActive });
@@ -3513,8 +3610,9 @@ function bindEvents() {
     }
   });
 
-  // Song performance controls (Style A Flat Hairline Rows)
-  $('btnToggleFav').addEventListener('click', async () => {
+  // Song performance controls (Style A Flat Hairline Rows — all release focus cleanly)
+  $('btnToggleFav').addEventListener('click', async e => {
+    blurEl(e.currentTarget);
     const song = getActiveSong();
     if (!song || state.sharedSong) return;
     if (!isSignedIn()) {
@@ -3526,21 +3624,24 @@ function bindEvents() {
     renderSongView(song, false);
   });
 
-  $('btnTransDown').addEventListener('click', () => {
+  $('btnTransDown').addEventListener('click', e => {
+    blurEl(e.currentTarget);
     const song = getActiveSong();
     if (!song) return;
     state.viewTranspose = state.viewTranspose <= -11 ? 0 : state.viewTranspose - 1;
     renderSongView(song, false);
   });
 
-  $('btnTransUp').addEventListener('click', () => {
+  $('btnTransUp').addEventListener('click', e => {
+    blurEl(e.currentTarget);
     const song = getActiveSong();
     if (!song) return;
     state.viewTranspose = state.viewTranspose >= 11 ? 0 : state.viewTranspose + 1;
     renderSongView(song, false);
   });
 
-  $('transposeReadout').addEventListener('click', () => {
+  $('transposeReadout').addEventListener('click', e => {
+    blurEl(e.currentTarget);
     const song = getActiveSong();
     if (!song || state.viewTranspose === 0) return;
     state.viewTranspose = 0;
@@ -3549,6 +3650,7 @@ function bindEvents() {
   });
 
   $('capoSelect').addEventListener('change', e => {
+    blurEl(e.currentTarget);
     const song = getActiveSong();
     if (!song) return;
     state.viewCapo = Number(e.target.value) || 0;
@@ -3556,19 +3658,22 @@ function bindEvents() {
   });
 
   // Text Size Stepper (− / + / tap number to reset to 17)
-  $('btnFontDown').addEventListener('click', () => {
+  $('btnFontDown').addEventListener('click', e => {
+    blurEl(e.currentTarget);
     state.prefs.fontSize = Math.max(12, (Number(state.prefs.fontSize) || 17) - 1);
     applyFontSize();
     savePrefs();
   });
 
-  $('btnFontUp').addEventListener('click', () => {
+  $('btnFontUp').addEventListener('click', e => {
+    blurEl(e.currentTarget);
     state.prefs.fontSize = Math.min(28, (Number(state.prefs.fontSize) || 17) + 1);
     applyFontSize();
     savePrefs();
   });
 
-  $('fontSizeVal').addEventListener('click', () => {
+  $('fontSizeVal').addEventListener('click', e => {
+    blurEl(e.currentTarget);
     if (state.prefs.fontSize === 17) return;
     state.prefs.fontSize = 17;
     applyFontSize();
@@ -3576,9 +3681,11 @@ function bindEvents() {
     showToast('Text size reset to 17');
   });
 
-  // Full-Width Scroll Speed Slider + Fine-Tune Buttons (−1 / +1 / tap number to reset)
+  // Full-Width Scroll Speed Slider + Fine-Tune Buttons (clamps cleanly at 1..100)
   const setScrollSpeed = nextVal => {
-    state.viewScrollSpeed = Math.max(1, Math.min(100, Number(nextVal) || 35));
+    const num = Number(nextVal);
+    const safe = Number.isFinite(num) ? Math.round(num) : 35;
+    state.viewScrollSpeed = Math.max(1, Math.min(100, safe));
     syncSpeedControlsUI();
     const song = getActiveSong();
     if (song) updateSaveViewPrefsButton(song);
@@ -3588,15 +3695,22 @@ function bindEvents() {
     setScrollSpeed(e.target.value);
   });
 
-  $('btnSpeedDown').addEventListener('click', () => {
+  $('scrollSpeedSlider').addEventListener('change', e => {
+    blurEl(e.currentTarget);
+  });
+
+  $('btnSpeedDown').addEventListener('click', e => {
+    blurEl(e.currentTarget);
     setScrollSpeed(state.viewScrollSpeed - 1);
   });
 
-  $('btnSpeedUp').addEventListener('click', () => {
+  $('btnSpeedUp').addEventListener('click', e => {
+    blurEl(e.currentTarget);
     setScrollSpeed(state.viewScrollSpeed + 1);
   });
 
-  $('scrollSpeedVal').addEventListener('click', () => {
+  $('scrollSpeedVal').addEventListener('click', e => {
+    blurEl(e.currentTarget);
     const song = getActiveSong();
     if (!song) return;
     const defaultSpeed = song.scrollSpeed || 35;
@@ -3605,14 +3719,16 @@ function bindEvents() {
     showToast(`Speed reset to ${defaultSpeed}`);
   });
 
-  $('btnToggleChordsBar').addEventListener('click', () => {
+  $('btnToggleChordsBar').addEventListener('click', e => {
+    blurEl(e.currentTarget);
     const song = getActiveSong();
     if (!song) return;
     state.showChordsBar = !state.showChordsBar;
     renderSongView(song, false);
   });
 
-  $('btnToggleStrumBar').addEventListener('click', () => {
+  $('btnToggleStrumBar').addEventListener('click', e => {
+    blurEl(e.currentTarget);
     const song = getActiveSong();
     if (!song || !hasAnyStrumming(song)) return;
     state.showStrumBar = !state.showStrumBar;
@@ -3620,7 +3736,8 @@ function bindEvents() {
   });
 
   // Save Prefs (Admin on Library song -> Scroll Speed becomes Library Default; Transpose/Capo remain personal)
-  $('btnSaveViewPrefs').addEventListener('click', async () => {
+  $('btnSaveViewPrefs').addEventListener('click', async e => {
+    blurEl(e.currentTarget);
     const song = getActiveSong();
     if (!song || state.sharedSong) return;
     if (!isSignedIn()) {
@@ -3683,7 +3800,8 @@ function bindEvents() {
   });
 
   // Reset to Default Song Settings (keeps Favorite intact)
-  $('btnResetViewPrefs').addEventListener('click', async () => {
+  $('btnResetViewPrefs').addEventListener('click', async e => {
+    blurEl(e.currentTarget);
     const song = getActiveSong();
     if (!song || state.sharedSong) return;
 
@@ -3699,12 +3817,23 @@ function bindEvents() {
     showToast('Reset to song defaults');
   });
 
-  // Chord tap, Mic Chord Tap-to-Sync & Double-Tap on lyrics to toggle Auto-Scroll
+  // Chord tap (opens diagram normally, or jumps sync directly when Mic Chord is active) + Double-tap lyrics toggle
   $('songBody').addEventListener('click', e => {
+    const micChordActive = isAudioScrollRunning() && getAudioScrollMode() === 'chord';
     const chordTarget = e.target.closest('[data-chord]');
+
     if (chordTarget) {
+      blurEl(chordTarget);
       lastBodyTapTime = 0;
-      openChordModal(chordTarget.dataset.chord);
+      if (lyricSyncTimer) {
+        clearTimeout(lyricSyncTimer);
+        lyricSyncTimer = null;
+      }
+      if (micChordActive) {
+        syncAudioScrollToElement(chordTarget);
+      } else {
+        openChordModal(chordTarget.dataset.chord);
+      }
       return;
     }
 
@@ -3714,6 +3843,10 @@ function bindEvents() {
 
     if (now - lastBodyTapTime < 340 && dx < 36 && dy < 36) {
       lastBodyTapTime = 0;
+      if (lyricSyncTimer) {
+        clearTimeout(lyricSyncTimer);
+        lyricSyncTimer = null;
+      }
       toggleAutoScroll();
       return;
     }
@@ -3722,8 +3855,16 @@ function bindEvents() {
     lastBodyTapX = e.clientX;
     lastBodyTapY = e.clientY;
 
-    if (isAudioScrollRunning() && getAudioScrollMode() === 'chord') {
-      syncAudioScrollToElement(e.target);
+    // Defer lyric-line tap sync slightly so a double-tap pause doesn't cause an unwanted jump first
+    if (micChordActive) {
+      const clickedEl = e.target;
+      if (lyricSyncTimer) clearTimeout(lyricSyncTimer);
+      lyricSyncTimer = setTimeout(() => {
+        lyricSyncTimer = null;
+        if (isAudioScrollRunning() && getAudioScrollMode() === 'chord') {
+          syncAudioScrollToElement(clickedEl);
+        }
+      }, 240);
     }
   });
 
@@ -3732,12 +3873,17 @@ function bindEvents() {
     const chordTarget = e.target.closest('[data-chord]');
     if (!chordTarget) return;
     e.preventDefault();
-    openChordModal(chordTarget.dataset.chord);
+    if (isAudioScrollRunning() && getAudioScrollMode() === 'chord') {
+      syncAudioScrollToElement(chordTarget);
+    } else {
+      openChordModal(chordTarget.dataset.chord);
+    }
   });
 
   $('chordsUsedStrip').addEventListener('click', e => {
     const target = e.target.closest('[data-chord]');
     if (!target) return;
+    blurEl(target);
     openChordModal(target.dataset.chord);
   });
 
@@ -3751,6 +3897,7 @@ function bindEvents() {
 
   // Hybrid Auto-Scroll controls & manual-scroll yield
   $('scrollModeSelect').addEventListener('change', e => {
+    blurEl(e.currentTarget);
     const nextMode = e.target.value;
     if (state.scrolling || state.countdownTimer || isAudioScrollRunning()) {
       stopAutoScroll();
@@ -3761,13 +3908,17 @@ function bindEvents() {
     if (nextMode === 'sound') {
       showToast('Mic Sound: scrolls while you play, pauses when silent');
     } else if (nextMode === 'chord') {
-      showToast('Mic Chord: follows chords automatically • tap any line to sync');
+      showToast('Mic Chord: follows chords & repeats • tap any chord or line to sync');
     }
   });
 
-  $('btnScrollToggle').addEventListener('click', toggleAutoScroll);
+  $('btnScrollToggle').addEventListener('click', e => {
+    blurEl(e.currentTarget);
+    toggleAutoScroll();
+  });
 
-  $('btnScrollTop').addEventListener('click', () => {
+  $('btnScrollTop').addEventListener('click', e => {
+    blurEl(e.currentTarget);
     stopAutoScroll({ stopMetro: state.songBpmMetroActive });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   });
@@ -3786,37 +3937,58 @@ function bindEvents() {
 
   // Chord modal controls
   $('btnCloseChordModal').addEventListener('click', () => closeModal('modalChord'));
-  $('btnVoicingPrev').addEventListener('click', () => {
+  $('btnVoicingPrev').addEventListener('click', e => {
+    blurEl(e.currentTarget);
     state.modalVoicingIndex--;
     renderChordModalVoicing();
   });
-  $('btnVoicingNext').addEventListener('click', () => {
+  $('btnVoicingNext').addEventListener('click', e => {
+    blurEl(e.currentTarget);
     state.modalVoicingIndex++;
     renderChordModalVoicing();
   });
 
-  // Editor Strumming: Text inputs, Beat Grid, Presets & Interactive Tap-to-Build Slots
-  $('edStrumming').addEventListener('focus', () => {
-    state.activeStrumField = 'edStrumming';
-  });
-  $('edStrummingHalf').addEventListener('focus', () => {
-    state.activeStrumField = 'edStrummingHalf';
-  });
+  // Editor Strumming: Text inputs, Beat Grid Remapping, Presets, Per-Row Clear & Interactive Tap-to-Build
   $('edStrumming').addEventListener('input', renderEditorStrumPreview);
   $('edStrummingHalf').addEventListener('input', renderEditorStrumPreview);
-  $('edStrumGrid').addEventListener('change', renderEditorStrumPreview);
+
+  $('edStrumGrid').addEventListener('change', e => {
+    blurEl(e.currentTarget);
+    const prevGrid = state.edLastStrumGrid || 'auto';
+    const nextGrid = e.target.value || 'auto';
+    state.edLastStrumGrid = nextGrid;
+
+    if ($('edStrumming').value.trim()) {
+      $('edStrumming').value = remapStrumSteps($('edStrumming').value, prevGrid, nextGrid, false);
+    }
+    if ($('edStrummingHalf').value.trim()) {
+      $('edStrummingHalf').value = remapStrumSteps($('edStrummingHalf').value, prevGrid, nextGrid, true);
+    }
+    renderEditorStrumPreview();
+  });
 
   $('edStrumPreview').addEventListener('click', e => {
+    const clearBtn = e.target.closest('[data-strum-clear]');
+    if (clearBtn) {
+      blurEl(clearBtn);
+      if (clearBtn.dataset.strumClear === 'half') {
+        $('edStrummingHalf').value = '';
+      } else {
+        $('edStrumming').value = '';
+      }
+      renderEditorStrumPreview();
+      return;
+    }
+
     const slotBtn = e.target.closest('[data-strum-slot]');
     if (!slotBtn) return;
+    blurEl(slotBtn);
 
     const slotIdx = Number(slotBtn.dataset.strumSlot);
     const target = slotBtn.dataset.strumTarget === 'half' ? 'half' : 'main';
     const isHalfBar = target === 'half';
     const inputEl = isHalfBar ? $('edStrummingHalf') : $('edStrumming');
     const grid = $('edStrumGrid').value || 'auto';
-
-    state.activeStrumField = isHalfBar ? 'edStrummingHalf' : 'edStrumming';
 
     const steps = parseStrumSteps(inputEl.value, grid, isHalfBar);
     if (!steps || slotIdx < 0 || slotIdx >= steps.length) return;
@@ -3828,25 +4000,16 @@ function bindEvents() {
   });
 
   $('strumQuickBtns').addEventListener('click', e => {
-    const targetInput = $(state.activeStrumField) || $('edStrumming');
-
     const presetBtn = e.target.closest('[data-strum-preset]');
-    if (presetBtn) {
-      $('edStrumming').value = presetBtn.dataset.strumPreset;
-      state.activeStrumField = 'edStrumming';
-      const presetGrid = presetBtn.dataset.strumPresetGrid;
-      if (presetGrid && VALID_STRUM_GRIDS.has(presetGrid)) {
-        $('edStrumGrid').value = presetGrid;
-      }
-      renderEditorStrumPreview();
-      return;
+    if (!presetBtn) return;
+    blurEl(presetBtn);
+    $('edStrumming').value = presetBtn.dataset.strumPreset;
+    const presetGrid = presetBtn.dataset.strumPresetGrid;
+    if (presetGrid && VALID_STRUM_GRIDS.has(presetGrid)) {
+      $('edStrumGrid').value = presetGrid;
+      state.edLastStrumGrid = presetGrid;
     }
-
-    const actionBtn = e.target.closest('[data-strum-action]');
-    if (actionBtn && actionBtn.dataset.strumAction === 'clear') {
-      targetInput.value = '';
-      renderEditorStrumPreview();
-    }
+    renderEditorStrumPreview();
   });
 
   $('edKey').addEventListener('change', () => {
@@ -3869,6 +4032,7 @@ function bindEvents() {
   $('quickChordChips').addEventListener('click', e => {
     const chordBtn = e.target.closest('[data-chord-chip]');
     if (chordBtn) {
+      blurEl(chordBtn);
       const chord = chordBtn.dataset.chordChip;
       if (state.editorMode === 'tap') {
         state.tapActiveChord = chord;
@@ -3884,6 +4048,7 @@ function bindEvents() {
 
     const artBtn = e.target.closest('[data-art-suffix]');
     if (artBtn) {
+      blurEl(artBtn);
       const suffix = artBtn.dataset.artSuffix;
       if (state.editorMode === 'tap') {
         const parsed = parseChordToken(state.tapActiveChord);
@@ -3905,6 +4070,7 @@ function bindEvents() {
 
     const ncBtn = e.target.closest('[data-nc-chip]');
     if (ncBtn) {
+      blurEl(ncBtn);
       if (state.editorMode === 'tap') {
         state.tapActiveChord = 'N.C.';
         $('tapActiveChordDisplay').textContent = 'N.C.';
@@ -3919,20 +4085,24 @@ function bindEvents() {
 
     const insertBtn = e.target.closest('[data-insert]');
     if (insertBtn) {
+      blurEl(insertBtn);
       if (state.editorMode !== 'text') setEditorMode('text');
       insertAtCursor($('edContent'), insertBtn.dataset.insert);
     }
   });
 
-  $('btnToggleTapMode').addEventListener('click', () => {
+  $('btnToggleTapMode').addEventListener('click', e => {
+    blurEl(e.currentTarget);
     setEditorMode(state.editorMode === 'tap' ? 'text' : 'tap');
   });
 
-  $('btnTogglePreview').addEventListener('click', () => {
+  $('btnTogglePreview').addEventListener('click', e => {
+    blurEl(e.currentTarget);
     setEditorMode(state.editorMode === 'preview' ? 'text' : 'preview');
   });
 
-  $('btnTapGranularity').addEventListener('click', () => {
+  $('btnTapGranularity').addEventListener('click', e => {
+    blurEl(e.currentTarget);
     state.tapGranularity = state.tapGranularity === 'word' ? 'syllable' : 'word';
     renderTapEditor();
   });
@@ -3946,7 +4116,10 @@ function bindEvents() {
     renderQuickChordChips();
     renderTapEditor();
   };
-  $('btnUseCustomChord').addEventListener('click', applyCustomTapChord);
+  $('btnUseCustomChord').addEventListener('click', e => {
+    blurEl(e.currentTarget);
+    applyCustomTapChord();
+  });
   $('tapCustomChordInput').addEventListener('keydown', e => {
     if (e.key === 'Enter') {
       e.preventDefault();
@@ -3968,7 +4141,7 @@ function bindEvents() {
     if (placeBtn) {
       const [lineIdx, tokIdx] = placeBtn.dataset.tapPlace.split(':').map(Number);
       updateTapLine(lineIdx, tokens => {
-        if (tokens[tokIdx]) {
+        if (tokens[tokIdx] && !tokens[tokIdx].isBar) {
           tokens[tokIdx].chord = tokens[tokIdx].chord === state.tapActiveChord ? '' : state.tapActiveChord;
         }
       });
@@ -3988,16 +4161,27 @@ function bindEvents() {
   });
 
   // Visual Tab Builder Modal controls
-  $('btnOpenTabBuilder').addEventListener('click', openTabBuilderModal);
+  $('btnOpenTabBuilder').addEventListener('click', e => {
+    blurEl(e.currentTarget);
+    openTabBuilderModal();
+  });
   $('btnCloseTabBuilder').addEventListener('click', () => closeModal('modalTabBuilder'));
   $('btnCancelTabBuilder').addEventListener('click', () => closeModal('modalTabBuilder'));
-  $('btnTabStackMode').addEventListener('click', () => {
+  $('btnTabStackMode').addEventListener('click', e => {
+    blurEl(e.currentTarget);
     state.tabStackMode = !state.tabStackMode;
     updateTabStackButtonUI();
   });
-  $('btnTabAddCols').addEventListener('click', () => resizeTabBuilderCols(4));
-  $('btnTabRemoveCols').addEventListener('click', () => resizeTabBuilderCols(-4));
-  $('btnTabClearAll').addEventListener('click', () => {
+  $('btnTabAddCols').addEventListener('click', e => {
+    blurEl(e.currentTarget);
+    resizeTabBuilderCols(4);
+  });
+  $('btnTabRemoveCols').addEventListener('click', e => {
+    blurEl(e.currentTarget);
+    resizeTabBuilderCols(-4);
+  });
+  $('btnTabClearAll').addEventListener('click', e => {
+    blurEl(e.currentTarget);
     initTabBuilderGrid(state.tabCols);
     renderTabBuilderGrid();
   });
@@ -4014,17 +4198,20 @@ function bindEvents() {
   $('tabFretKeypad').addEventListener('click', e => {
     const btn = e.target.closest('[data-fret]');
     if (!btn) return;
+    blurEl(btn);
     applyTabFret(btn.dataset.fret);
   });
 
   $('tabTechKeypad').addEventListener('click', e => {
     const techBtn = e.target.closest('[data-tech]');
     if (techBtn) {
+      blurEl(techBtn);
       applyTabTech(techBtn.dataset.tech);
       return;
     }
     const actionBtn = e.target.closest('[data-action]');
     if (!actionBtn) return;
+    blurEl(actionBtn);
     const action = actionBtn.dataset.action;
     if (action === 'clear') {
       state.tabGrid[state.tabSelRow][state.tabSelCol] = '';
@@ -4053,7 +4240,8 @@ function bindEvents() {
     showToast('Tab inserted');
   });
 
-  $('btnOpenPaste').addEventListener('click', () => {
+  $('btnOpenPaste').addEventListener('click', e => {
+    blurEl(e.currentTarget);
     $('pasteRawInput').value = '';
     openModal('modalPaste');
   });
@@ -4200,7 +4388,8 @@ function bindEvents() {
     showToast(saved.isPublic ? 'Public link enabled' : 'Public link disabled');
   });
 
-  $('btnCopyShare').addEventListener('click', async () => {
+  $('btnCopyShare').addEventListener('click', async e => {
+    blurEl(e.currentTarget);
     const url = $('shareUrlInput').value;
     if (!url) return;
     try {
@@ -4213,7 +4402,8 @@ function bindEvents() {
     }
   });
 
-  $('btnNativeShare').addEventListener('click', async () => {
+  $('btnNativeShare').addEventListener('click', async e => {
+    blurEl(e.currentTarget);
     const song = getActiveSong();
     const url = $('shareUrlInput').value;
     if (!navigator.share || !song || !url) return;
@@ -4476,7 +4666,19 @@ function bindEvents() {
     }
   });
 
+  // Auto-pause mic streams, auto-scroll & metronome when backgrounded for privacy and battery safety
   document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      if (isTunerRunning()) stopTuner();
+      if (state.scrolling || state.countdownTimer || isAudioScrollRunning()) {
+        stopAutoScroll({ stopMetro: false });
+      }
+      if (isMetronomeRunning()) {
+        stopMetronome();
+      }
+      return;
+    }
+
     if (document.visibilityState === 'visible') {
       if (state.wakeLockHolders.size > 0) syncWakeLock();
       if (navigator.onLine) state.swRegistration?.update?.().catch(() => {});

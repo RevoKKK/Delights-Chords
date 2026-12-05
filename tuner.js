@@ -90,6 +90,37 @@ const HEADSTOCK_SVG_STRINGS = [
 
 const $ = id => document.getElementById(id);
 
+const dom = {
+  note: null,
+  octave: null,
+  freq: null,
+  status: null,
+  cents: null,
+  needle: null,
+  badge: null,
+  stringsRow: null,
+  lockBtn: null,
+  toggleBtn: null,
+  presetSelect: null,
+  calibSelect: null,
+  stringsByNum: new Map() // strNum -> { peg, line, post }
+};
+
+const lastUi = {
+  note: null,
+  noteCls: null,
+  octave: null,
+  freq: null,
+  cents: null,
+  needleLeft: null,
+  needleInTune: null,
+  status: null,
+  statusCls: null,
+  badge: null,
+  highlightStr: null,
+  highlightInTune: false
+};
+
 const tunerState = {
   initialized: false,
   running: false,
@@ -112,6 +143,21 @@ const tunerState = {
   onToast: () => {},
   onWakeLockChange: () => {}
 };
+
+function cacheDomRefs() {
+  dom.note = $('tunerNote');
+  dom.octave = $('tunerOctave');
+  dom.freq = $('tunerFreq');
+  dom.status = $('tunerStatus');
+  dom.cents = $('tunerCents');
+  dom.needle = $('tunerNeedle');
+  dom.badge = $('tunerTargetBadge');
+  dom.stringsRow = $('tunerStringsRow');
+  dom.lockBtn = $('btnTunerLock');
+  dom.toggleBtn = $('btnTunerToggle');
+  dom.presetSelect = $('tunerPresetSelect');
+  dom.calibSelect = $('tunerCalibSelect');
+}
 
 function loadTunerPrefs() {
   try {
@@ -344,7 +390,7 @@ function buildHeadstockSvgHtml() {
 }
 
 function renderHeadstock() {
-  const wrap = $('tunerStringsRow');
+  const wrap = dom.stringsRow;
   if (!wrap) return;
   const strings = getCurrentPresetStrings();
   const byStr = Object.fromEntries(strings.map(s => [s.str, s]));
@@ -360,107 +406,154 @@ function renderHeadstock() {
       <div class="headstock-pegs right">${rightPegs}</div>
     </div>
   `;
+
+  // Cache per-string nodes once so the animation loop performs zero DOM queries
+  dom.stringsByNum.clear();
+  for (let str = 1; str <= 6; str++) {
+    dom.stringsByNum.set(str, {
+      peg: wrap.querySelector(`.tuner-peg-btn[data-tuner-str="${str}"]`),
+      line: wrap.querySelector(`[data-svg-str="${str}"]`),
+      post: wrap.querySelector(`[data-svg-post="${str}"]`)
+    });
+  }
+  lastUi.highlightStr = null;
+  lastUi.highlightInTune = false;
 }
 
 function updateLockUI(forceBadge = false) {
-  const lockBtn = $('btnTunerLock');
-  const badgeEl = $('tunerTargetBadge');
-  const statusEl = $('tunerStatus');
   const lockedObj = getLockedStringObj();
 
-  if (lockBtn) {
+  if (dom.lockBtn) {
     if (lockedObj) {
-      lockBtn.textContent = `🔒 ${lockedObj.note}`;
-      lockBtn.classList.add('active');
-      lockBtn.setAttribute('aria-pressed', 'true');
+      dom.lockBtn.textContent = `🔒 ${lockedObj.note}`;
+      dom.lockBtn.classList.add('active');
+      dom.lockBtn.setAttribute('aria-pressed', 'true');
     } else {
-      lockBtn.textContent = '🔓 Auto';
-      lockBtn.classList.remove('active');
-      lockBtn.setAttribute('aria-pressed', 'false');
+      dom.lockBtn.textContent = '🔓 Auto';
+      dom.lockBtn.classList.remove('active');
+      dom.lockBtn.setAttribute('aria-pressed', 'false');
     }
   }
 
   if (forceBadge || !tunerState.lastSignalTs) {
-    if (badgeEl) {
-      badgeEl.textContent = lockedObj
-        ? `🔒 String ${lockedObj.str} • ${lockedObj.note} (${lockedObj.freq.toFixed(1)} Hz)`
-        : `Auto Detect • A4 ${tunerState.a4} Hz`;
+    const nextBadge = lockedObj
+      ? `🔒 String ${lockedObj.str} • ${lockedObj.note} (${lockedObj.freq.toFixed(1)} Hz)`
+      : `Auto Detect • A4 ${tunerState.a4} Hz`;
+    if (dom.badge && lastUi.badge !== nextBadge) {
+      dom.badge.textContent = nextBadge;
+      lastUi.badge = nextBadge;
     }
-    if (statusEl) {
-      statusEl.textContent = getIdleStatusMessage();
-      statusEl.className = 'tuner-status';
+
+    const nextStatus = getIdleStatusMessage();
+    if (dom.status) {
+      if (lastUi.status !== nextStatus) {
+        dom.status.textContent = nextStatus;
+        lastUi.status = nextStatus;
+      }
+      if (lastUi.statusCls !== 'tuner-status') {
+        dom.status.className = 'tuner-status';
+        lastUi.statusCls = 'tuner-status';
+      }
     }
   }
 
-  const wrap = $('tunerStringsRow');
-  if (!wrap) return;
-  wrap.querySelectorAll('.tuner-peg-btn').forEach(btn => {
-    const isLocked = Number(btn.dataset.tunerStr) === tunerState.lockedStr;
-    btn.classList.toggle('locked', isLocked);
-    btn.setAttribute('aria-pressed', String(isLocked));
-  });
-  wrap.querySelectorAll('[data-svg-str]').forEach(el => {
-    el.classList.toggle('locked', Number(el.dataset.svgStr) === tunerState.lockedStr);
-  });
-  wrap.querySelectorAll('[data-svg-post]').forEach(el => {
-    el.classList.toggle('locked', Number(el.dataset.svgPost) === tunerState.lockedStr);
-  });
+  for (const [strNum, refs] of dom.stringsByNum.entries()) {
+    const isLocked = strNum === tunerState.lockedStr;
+    if (refs.peg) {
+      refs.peg.classList.toggle('locked', isLocked);
+      refs.peg.setAttribute('aria-pressed', String(isLocked));
+    }
+    if (refs.line) refs.line.classList.toggle('locked', isLocked);
+    if (refs.post) refs.post.classList.toggle('locked', isLocked);
+  }
 }
 
 function clearStringHighlights() {
-  const wrap = $('tunerStringsRow');
-  if (!wrap) return;
-  wrap.querySelectorAll('.tuner-peg-btn, [data-svg-str], [data-svg-post]').forEach(el => {
-    el.classList.remove('active', 'in-tune');
-  });
+  if (lastUi.highlightStr !== null) {
+    const prev = dom.stringsByNum.get(lastUi.highlightStr);
+    if (prev) {
+      prev.peg?.classList.remove('active', 'in-tune');
+      prev.line?.classList.remove('active', 'in-tune');
+      prev.post?.classList.remove('active', 'in-tune');
+    }
+    lastUi.highlightStr = null;
+    lastUi.highlightInTune = false;
+  }
 }
 
 function highlightDetectedString(strNum, inTune) {
-  const wrap = $('tunerStringsRow');
-  if (!wrap) return;
-  wrap.querySelectorAll('.tuner-peg-btn').forEach(btn => {
-    const match = Number(btn.dataset.tunerStr) === strNum;
-    btn.classList.toggle('active', match && !inTune);
-    btn.classList.toggle('in-tune', match && inTune);
-  });
-  wrap.querySelectorAll('[data-svg-str]').forEach(el => {
-    const match = Number(el.dataset.svgStr) === strNum;
-    el.classList.toggle('active', match && !inTune);
-    el.classList.toggle('in-tune', match && inTune);
-  });
-  wrap.querySelectorAll('[data-svg-post]').forEach(el => {
-    const match = Number(el.dataset.svgPost) === strNum;
-    el.classList.toggle('active', match && !inTune);
-    el.classList.toggle('in-tune', match && inTune);
-  });
+  if (lastUi.highlightStr === strNum && lastUi.highlightInTune === inTune) return;
+
+  if (lastUi.highlightStr !== null && lastUi.highlightStr !== strNum) {
+    const prev = dom.stringsByNum.get(lastUi.highlightStr);
+    if (prev) {
+      prev.peg?.classList.remove('active', 'in-tune');
+      prev.line?.classList.remove('active', 'in-tune');
+      prev.post?.classList.remove('active', 'in-tune');
+    }
+  }
+
+  const next = dom.stringsByNum.get(strNum);
+  if (next) {
+    const isOff = !inTune;
+    next.peg?.classList.toggle('active', isOff);
+    next.peg?.classList.toggle('in-tune', inTune);
+    next.line?.classList.toggle('active', isOff);
+    next.line?.classList.toggle('in-tune', inTune);
+    next.post?.classList.toggle('active', isOff);
+    next.post?.classList.toggle('in-tune', inTune);
+  }
+
+  lastUi.highlightStr = strNum;
+  lastUi.highlightInTune = inTune;
 }
 
 function resetTunerDisplay(message = null) {
-  const noteEl = $('tunerNote');
-  const octEl = $('tunerOctave');
-  const freqEl = $('tunerFreq');
-  const statusEl = $('tunerStatus');
-  const centsEl = $('tunerCents');
-  const needleEl = $('tunerNeedle');
-
-  if (noteEl) {
-    noteEl.textContent = '—';
-    noteEl.className = 'tuner-note';
+  if (dom.note) {
+    if (lastUi.note !== '—') {
+      dom.note.textContent = '—';
+      lastUi.note = '—';
+    }
+    if (lastUi.noteCls !== 'tuner-note') {
+      dom.note.className = 'tuner-note';
+      lastUi.noteCls = 'tuner-note';
+    }
   }
-  if (octEl) octEl.textContent = '';
-  if (freqEl) freqEl.textContent = '0.0 Hz';
-  if (centsEl) centsEl.textContent = '0 ¢';
-  if (needleEl) {
-    needleEl.style.left = '50%';
-    needleEl.classList.remove('in-tune');
+  if (dom.octave && lastUi.octave !== '') {
+    dom.octave.textContent = '';
+    lastUi.octave = '';
+  }
+  if (dom.freq && lastUi.freq !== '0.0 Hz') {
+    dom.freq.textContent = '0.0 Hz';
+    lastUi.freq = '0.0 Hz';
+  }
+  if (dom.cents && lastUi.cents !== '0 ¢') {
+    dom.cents.textContent = '0 ¢';
+    lastUi.cents = '0 ¢';
+  }
+  if (dom.needle) {
+    if (lastUi.needleLeft !== '50%') {
+      dom.needle.style.left = '50%';
+      lastUi.needleLeft = '50%';
+    }
+    if (lastUi.needleInTune !== false) {
+      dom.needle.classList.remove('in-tune');
+      lastUi.needleInTune = false;
+    }
   }
 
   clearStringHighlights();
   updateLockUI(true);
 
-  if (message && statusEl) {
-    statusEl.textContent = message;
-    statusEl.className = 'tuner-status';
+  if (message && dom.status) {
+    if (lastUi.status !== message) {
+      dom.status.textContent = message;
+      lastUi.status = message;
+    }
+    if (lastUi.statusCls !== 'tuner-status') {
+      dom.status.className = 'tuner-status';
+      lastUi.statusCls = 'tuner-status';
+    }
   }
 }
 
@@ -474,7 +567,7 @@ function applyStringLock(strNum) {
 }
 
 function updateToggleButton() {
-  const btn = $('btnTunerToggle');
+  const btn = dom.toggleBtn;
   if (!btn) return;
   if (tunerState.running) {
     btn.textContent = 'Stop Mic';
@@ -514,53 +607,88 @@ function updatePitchUI(freq) {
   const roundedCents = Math.round(tunerState.smoothCents);
   const inTune = Math.abs(roundedCents) <= 5;
   const clamped = Math.max(-50, Math.min(50, tunerState.smoothCents));
-  const needlePct = 50 + (clamped / 50) * 46;
+  const needlePct = `${(50 + (clamped / 50) * 46).toFixed(1)}%`;
 
   // Use matched string spelling when close to target so Eb/Db/Gb badge & note always match
   const useTargetSpelling = target && Math.abs(target.cents) <= 50;
   const displayNote = useTargetSpelling ? target.noteName : info.noteName;
   const displayOctave = useTargetSpelling ? target.octave : String(info.octave);
+  const noteCls = `tuner-note ${inTune ? 'in-tune' : (roundedCents < 0 ? 'flat' : 'sharp')}`;
+  const freqText = `${tunerState.smoothFreq.toFixed(1)} Hz`;
+  const centsText = `${roundedCents > 0 ? '+' : ''}${roundedCents} ¢`;
 
-  const noteEl = $('tunerNote');
-  const octEl = $('tunerOctave');
-  const freqEl = $('tunerFreq');
-  const statusEl = $('tunerStatus');
-  const centsEl = $('tunerCents');
-  const needleEl = $('tunerNeedle');
-  const badgeEl = $('tunerTargetBadge');
-
-  if (noteEl) {
-    noteEl.textContent = displayNote;
-    noteEl.className = `tuner-note ${inTune ? 'in-tune' : (roundedCents < 0 ? 'flat' : 'sharp')}`;
+  if (dom.note) {
+    if (lastUi.note !== displayNote) {
+      dom.note.textContent = displayNote;
+      lastUi.note = displayNote;
+    }
+    if (lastUi.noteCls !== noteCls) {
+      dom.note.className = noteCls;
+      lastUi.noteCls = noteCls;
+    }
   }
-  if (octEl) octEl.textContent = displayOctave;
-  if (freqEl) freqEl.textContent = `${tunerState.smoothFreq.toFixed(1)} Hz`;
-  if (centsEl) centsEl.textContent = `${roundedCents > 0 ? '+' : ''}${roundedCents} ¢`;
-
-  if (needleEl) {
-    needleEl.style.left = `${needlePct.toFixed(1)}%`;
-    needleEl.classList.toggle('in-tune', inTune);
+  if (dom.octave && lastUi.octave !== displayOctave) {
+    dom.octave.textContent = displayOctave;
+    lastUi.octave = displayOctave;
+  }
+  if (dom.freq && lastUi.freq !== freqText) {
+    dom.freq.textContent = freqText;
+    lastUi.freq = freqText;
+  }
+  if (dom.cents && lastUi.cents !== centsText) {
+    dom.cents.textContent = centsText;
+    lastUi.cents = centsText;
   }
 
-  if (statusEl) {
-    if (inTune) {
-      statusEl.textContent = 'In Tune ✓';
-      statusEl.className = 'tuner-status in-tune';
-    } else if (roundedCents < 0) {
-      statusEl.textContent = 'Tune Up (Flat ♭)';
-      statusEl.className = 'tuner-status off-pitch';
-    } else {
-      statusEl.textContent = 'Tune Down (Sharp ♯)';
-      statusEl.className = 'tuner-status off-pitch';
+  if (dom.needle) {
+    if (lastUi.needleLeft !== needlePct) {
+      dom.needle.style.left = needlePct;
+      lastUi.needleLeft = needlePct;
+    }
+    if (lastUi.needleInTune !== inTune) {
+      dom.needle.classList.toggle('in-tune', inTune);
+      lastUi.needleInTune = inTune;
+    }
+  }
+
+  let statusText;
+  let statusCls;
+  if (inTune) {
+    statusText = 'In Tune ✓';
+    statusCls = 'tuner-status in-tune';
+  } else if (roundedCents < 0) {
+    statusText = 'Tune Up (Flat ♭)';
+    statusCls = 'tuner-status off-pitch';
+  } else {
+    statusText = 'Tune Down (Sharp ♯)';
+    statusCls = 'tuner-status off-pitch';
+  }
+
+  if (dom.status) {
+    if (lastUi.status !== statusText) {
+      dom.status.textContent = statusText;
+      lastUi.status = statusText;
+    }
+    if (lastUi.statusCls !== statusCls) {
+      dom.status.className = statusCls;
+      lastUi.statusCls = statusCls;
     }
   }
 
   if (target) {
     const prefix = target.isLocked ? '🔒 ' : '';
-    if (badgeEl) badgeEl.textContent = `${prefix}String ${target.str} • ${target.note} (${target.freq.toFixed(1)} Hz)`;
+    const badgeText = `${prefix}String ${target.str} • ${target.note} (${target.freq.toFixed(1)} Hz)`;
+    if (dom.badge && lastUi.badge !== badgeText) {
+      dom.badge.textContent = badgeText;
+      lastUi.badge = badgeText;
+    }
     highlightDetectedString(target.str, inTune);
   } else {
-    if (badgeEl) badgeEl.textContent = `Chromatic • A4 ${tunerState.a4} Hz`;
+    const badgeText = `Chromatic • A4 ${tunerState.a4} Hz`;
+    if (dom.badge && lastUi.badge !== badgeText) {
+      dom.badge.textContent = badgeText;
+      lastUi.badge = badgeText;
+    }
     clearStringHighlights();
   }
 }
@@ -600,8 +728,8 @@ export function setTunerPreset(presetKey, options = {}) {
   tunerState.lastMatchedStr = null;
   saveTunerPrefs();
 
-  if ($('tunerPresetSelect')) {
-    $('tunerPresetSelect').value = presetKey;
+  if (dom.presetSelect) {
+    dom.presetSelect.value = presetKey;
   }
 
   renderHeadstock();
@@ -623,6 +751,26 @@ export async function startTuner() {
     return false;
   }
 
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) {
+    tunerState.onToast('Web Audio is not supported in this browser');
+    resetTunerDisplay('Audio engine unavailable');
+    return false;
+  }
+
+  // Create and unlock AudioContext synchronously inside user gesture for iOS Safari compatibility
+  let audioCtx = null;
+  try {
+    audioCtx = new AudioCtx();
+    if (audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
+  } catch (err) {
+    console.warn('Tuner AudioContext error:', err);
+    tunerState.onToast('Could not initialize audio engine');
+    return false;
+  }
+
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: {
@@ -634,11 +782,10 @@ export async function startTuner() {
 
     if (mySeq !== tunerState.startSeq) {
       stream.getTracks().forEach(t => t.stop());
+      audioCtx.close().catch(() => {});
       return false;
     }
 
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    const audioCtx = new AudioCtx();
     if (audioCtx.state === 'suspended') {
       await audioCtx.resume();
     }
@@ -673,6 +820,7 @@ export async function startTuner() {
     tunerState.rafId = requestAnimationFrame(analyzeLoop);
     return true;
   } catch (err) {
+    audioCtx.close().catch(() => {});
     console.warn('Tuner mic error:', err);
     const msg = err?.name === 'NotAllowedError'
       ? 'Microphone permission denied'
@@ -724,24 +872,27 @@ export function initTuner({ onToast, onWakeLockChange } = {}) {
   if (tunerState.initialized) return;
   tunerState.initialized = true;
 
+  cacheDomRefs();
   loadTunerPrefs();
 
-  if ($('tunerPresetSelect')) {
-    $('tunerPresetSelect').value = tunerState.presetKey;
+  if (dom.presetSelect) {
+    dom.presetSelect.value = tunerState.presetKey;
   }
-  if ($('tunerCalibSelect')) {
-    $('tunerCalibSelect').value = String(tunerState.a4);
+  if (dom.calibSelect) {
+    dom.calibSelect.value = String(tunerState.a4);
   }
 
   renderHeadstock();
   resetTunerDisplay();
   updateToggleButton();
 
-  $('tunerPresetSelect')?.addEventListener('change', e => {
+  dom.presetSelect?.addEventListener('change', e => {
+    e.currentTarget.blur();
     setTunerPreset(e.target.value, { silent: true });
   });
 
-  $('tunerCalibSelect')?.addEventListener('change', e => {
+  dom.calibSelect?.addEventListener('change', e => {
+    e.currentTarget.blur();
     const nextA4 = Number(e.target.value);
     if (![432, 440, 442, 444].includes(nextA4)) return;
     tunerState.a4 = nextA4;
@@ -751,7 +902,7 @@ export function initTuner({ onToast, onWakeLockChange } = {}) {
     tunerState.onToast(`Calibration set to A4 = ${nextA4} Hz`);
   });
 
-  $('btnTunerLock')?.addEventListener('click', e => {
+  dom.lockBtn?.addEventListener('click', e => {
     e.currentTarget.blur();
     if (tunerState.lockedStr !== null) {
       applyStringLock(null);
@@ -764,13 +915,13 @@ export function initTuner({ onToast, onWakeLockChange } = {}) {
     }
   });
 
-  $('btnTunerToggle')?.addEventListener('click', e => {
+  dom.toggleBtn?.addEventListener('click', e => {
     e.currentTarget.blur();
     if (tunerState.running) stopTuner();
     else startTuner();
   });
 
-  $('tunerStringsRow')?.addEventListener('click', e => {
+  dom.stringsRow?.addEventListener('click', e => {
     const btn = e.target.closest('[data-tuner-str]');
     if (!btn) return;
     btn.blur();

@@ -103,41 +103,43 @@
 
       <!-- Performance Toolbar (Style A: Flat Hairline Rows) -->
       <div class="perf-toolbar">
-        <!-- Row 1: Transpose | Capo | Text -->
+        <!-- Row 1: Balanced 3-Column Trans | Capo | Text -->
         <div class="perf-row perf-row-top">
           <div class="perf-inline-item">
             <span class="perf-inline-label">Trans</span>
-            <div class="perf-stepper">
-              <button type="button" id="btnTransDown" class="step-btn" aria-label="Transpose down">−</button>
-              <button type="button" id="transposeReadout" class="tool-val tool-val-btn" title="Tap to reset transpose" aria-label="Reset transpose to 0">0</button>
-              <button type="button" id="btnTransUp" class="step-btn" aria-label="Transpose up">+</button>
+            <div class="perf-pill perf-stepper">
+              <button type="button" id="btnTransDown" class="pill-step-btn" aria-label="Transpose down">−</button>
+              <button type="button" id="transposeReadout" class="pill-val-btn" title="Tap to reset transpose" aria-label="Reset transpose to 0">0</button>
+              <button type="button" id="btnTransUp" class="pill-step-btn" aria-label="Transpose up">+</button>
             </div>
           </div>
 
-          <div class="perf-inline-item perf-capo-item">
+          <div class="perf-inline-item">
             <label for="capoSelect" class="perf-inline-label">Capo</label>
-            <select id="capoSelect" class="compact-select perf-capo-select">
-              <option value="0">None</option>
-              <option value="1">1</option>
-              <option value="2">2</option>
-              <option value="3">3</option>
-              <option value="4">4</option>
-              <option value="5">5</option>
-              <option value="6">6</option>
-              <option value="7">7</option>
-              <option value="8">8</option>
-              <option value="9">9</option>
-              <option value="10">10</option>
-              <option value="11">11</option>
-            </select>
+            <div class="perf-pill perf-select-pill">
+              <select id="capoSelect" class="perf-capo-select" aria-label="Capo fret">
+                <option value="0">None</option>
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4">4</option>
+                <option value="5">5</option>
+                <option value="6">6</option>
+                <option value="7">7</option>
+                <option value="8">8</option>
+                <option value="9">9</option>
+                <option value="10">10</option>
+                <option value="11">11</option>
+              </select>
+            </div>
           </div>
 
           <div class="perf-inline-item">
             <span class="perf-inline-label">Text</span>
-            <div class="perf-stepper">
-              <button type="button" id="btnFontDown" class="step-btn" aria-label="Decrease text size">−</button>
-              <button type="button" id="fontSizeVal" class="tool-val tool-val-btn" title="Tap to reset text size" aria-label="Reset text size to 17">17</button>
-              <button type="button" id="btnFontUp" class="step-btn" aria-label="Increase text size">+</button>
+            <div class="perf-pill perf-stepper">
+              <button type="button" id="btnFontDown" class="pill-step-btn" aria-label="Decrease text size">−</button>
+              <button type="button" id="fontSizeVal" class="pill-val-btn" title="Tap to reset text size" aria-label="Reset text size to 17">17</button>
+              <button type="button" id="btnFontUp" class="pill-step-btn" aria-label="Increase text size">+</button>
             </div>
           </div>
         </div>
@@ -285,7 +287,6 @@
             <button type="button" class="strum-preset-btn" data-strum-preset="D- DU -U DU" data-strum-preset-grid="8th">8th Folk</button>
             <button type="button" class="strum-preset-btn" data-strum-preset="D- D- DU DU" data-strum-preset-grid="8th">8th Pop</button>
             <button type="button" class="strum-preset-btn" data-strum-preset="D--- D-U- --U- D-UD" data-strum-preset-grid="16th">16th Pop</button>
-            <button type="button" class="strum-key clear" data-strum-action="clear" title="Clear active strumming field">Clear</button>
           </div>
           <div id="edStrumPreview" class="strum-preview"></div>
         </div>

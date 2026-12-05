@@ -2,6 +2,22 @@ const STORAGE_METRO_KEY = 'delights_chords_metro_v1';
 
 const $ = id => document.getElementById(id);
 
+const dom = {
+  beatsRow: null,
+  beatDots: [],
+  bpmVal: null,
+  bpmSlider: null,
+  tempoName: null,
+  presets: null,
+  presetBtns: [],
+  timeSig: null,
+  subdiv: null,
+  accentToggle: null,
+  volumeSlider: null,
+  toggleBtn: null,
+  tapBtn: null
+};
+
 const metroState = {
   initialized: false,
   running: false,
@@ -15,12 +31,28 @@ const metroState = {
   timerId: null,
   nextNoteTime: 0,
   currentStep: 0, // 0 .. (beatsPerBar * subdiv - 1)
+  lastActiveDotIdx: -1,
   visualTimers: new Set(),
   tapTimes: [],
   onWakeLockChange: () => {},
   onStateChange: () => {},
   onBeat: () => {}
 };
+
+function cacheDomRefs() {
+  dom.beatsRow = $('metroBeatsRow');
+  dom.bpmVal = $('metroBpmVal');
+  dom.bpmSlider = $('metroBpmSlider');
+  dom.tempoName = $('metroTempoName');
+  dom.presets = $('metroPresets');
+  dom.presetBtns = dom.presets ? Array.from(dom.presets.querySelectorAll('[data-bpm]')) : [];
+  dom.timeSig = $('metroTimeSig');
+  dom.subdiv = $('metroSubdiv');
+  dom.accentToggle = $('metroAccentToggle');
+  dom.volumeSlider = $('metroVolumeSlider');
+  dom.toggleBtn = $('btnMetroToggle');
+  dom.tapBtn = $('btnMetroTap');
+}
 
 function clampBpm(val) {
   return Math.max(30, Math.min(240, Math.round(Number(val) || 100)));
@@ -78,7 +110,7 @@ function saveMetroPrefs() {
 }
 
 function renderBeatDots() {
-  const row = $('metroBeatsRow');
+  const row = dom.beatsRow;
   if (!row) return;
   const dots = [];
   for (let i = 0; i < metroState.beatsPerBar; i++) {
@@ -86,6 +118,8 @@ function renderBeatDots() {
     dots.push(`<span class="metro-beat-dot${accentCls}" data-beat-idx="${i}"></span>`);
   }
   row.innerHTML = dots.join('');
+  dom.beatDots = Array.from(row.children);
+  metroState.lastActiveDotIdx = -1;
 }
 
 function clearVisualDots() {
@@ -93,40 +127,48 @@ function clearVisualDots() {
     clearTimeout(t);
   }
   metroState.visualTimers.clear();
-  $('metroBeatsRow')?.querySelectorAll('.metro-beat-dot').forEach(d => d.classList.remove('active'));
+  for (const dot of dom.beatDots) {
+    dot.classList.remove('active');
+  }
+  metroState.lastActiveDotIdx = -1;
 }
 
 function flashBeatDot(beatIdx) {
-  const row = $('metroBeatsRow');
-  if (!row) return;
-  row.querySelectorAll('.metro-beat-dot').forEach(dot => {
-    dot.classList.toggle('active', Number(dot.dataset.beatIdx) === beatIdx);
-  });
+  if (document.hidden || !dom.beatDots.length) return;
+  if (metroState.lastActiveDotIdx >= 0 && dom.beatDots[metroState.lastActiveDotIdx]) {
+    dom.beatDots[metroState.lastActiveDotIdx].classList.remove('active');
+  }
+  if (dom.beatDots[beatIdx]) {
+    dom.beatDots[beatIdx].classList.add('active');
+    metroState.lastActiveDotIdx = beatIdx;
+  } else {
+    metroState.lastActiveDotIdx = -1;
+  }
 }
 
 function syncBpmUI() {
   const bpm = metroState.bpm;
-  if ($('metroBpmVal')) $('metroBpmVal').textContent = String(bpm);
-  if ($('metroBpmSlider')) $('metroBpmSlider').value = String(bpm);
-  if ($('metroTempoName')) $('metroTempoName').textContent = getTempoLabel(bpm);
+  if (dom.bpmVal) dom.bpmVal.textContent = String(bpm);
+  if (dom.bpmSlider) dom.bpmSlider.value = String(bpm);
+  if (dom.tempoName) dom.tempoName.textContent = getTempoLabel(bpm);
 
-  $('metroPresets')?.querySelectorAll('[data-bpm]').forEach(btn => {
+  for (const btn of dom.presetBtns) {
     btn.classList.toggle('active', Number(btn.dataset.bpm) === bpm);
-  });
+  }
 }
 
 function syncControlsUI() {
   syncBpmUI();
-  if ($('metroTimeSig')) $('metroTimeSig').value = String(metroState.beatsPerBar);
-  if ($('metroSubdiv')) $('metroSubdiv').value = String(metroState.subdiv);
-  if ($('metroAccentToggle')) $('metroAccentToggle').checked = metroState.accentFirst;
-  if ($('metroVolumeSlider')) $('metroVolumeSlider').value = String(Math.round(metroState.volume * 100));
+  if (dom.timeSig) dom.timeSig.value = String(metroState.beatsPerBar);
+  if (dom.subdiv) dom.subdiv.value = String(metroState.subdiv);
+  if (dom.accentToggle) dom.accentToggle.checked = metroState.accentFirst;
+  if (dom.volumeSlider) dom.volumeSlider.value = String(Math.round(metroState.volume * 100));
   renderBeatDots();
   updateToggleUI();
 }
 
 function updateToggleUI() {
-  const btn = $('btnMetroToggle');
+  const btn = dom.toggleBtn;
   if (!btn) return;
   if (metroState.running) {
     btn.textContent = '⏸ Stop';
@@ -194,7 +236,6 @@ function schedulerTick() {
   const lookaheadSec = 0.1;
   const totalSteps = metroState.beatsPerBar * metroState.subdiv;
 
-  // Prevent catch-up click bursts after tab backgrounding or device sleep
   if (metroState.nextNoteTime < now - 0.12) {
     metroState.nextNoteTime = now + 0.04;
     metroState.currentStep = 0;
@@ -255,6 +296,11 @@ export function stopMetronome() {
     metroState.timerId = null;
   }
   clearVisualDots();
+
+  if (metroState.audioCtx && metroState.audioCtx.state === 'running') {
+    metroState.audioCtx.suspend().catch(() => {});
+  }
+
   updateToggleUI();
   metroState.onWakeLockChange(false);
   notifyStateChange();
@@ -299,22 +345,38 @@ export function initMetronome({ onWakeLockChange, onStateChange, onBeat } = {}) 
   if (metroState.initialized) return;
   metroState.initialized = true;
 
+  cacheDomRefs();
   loadMetroPrefs();
   syncControlsUI();
   notifyStateChange();
 
-  $('metroBpmSlider')?.addEventListener('input', e => setMetronomeBpm(e.target.value));
-  $('btnMetroMinus5')?.addEventListener('click', () => setMetronomeBpm(metroState.bpm - 5));
-  $('btnMetroMinus1')?.addEventListener('click', () => setMetronomeBpm(metroState.bpm - 1));
-  $('btnMetroPlus1')?.addEventListener('click', () => setMetronomeBpm(metroState.bpm + 1));
-  $('btnMetroPlus5')?.addEventListener('click', () => setMetronomeBpm(metroState.bpm + 5));
-
-  $('metroPresets')?.addEventListener('click', e => {
-    const btn = e.target.closest('[data-bpm]');
-    if (btn) setMetronomeBpm(btn.dataset.bpm);
+  dom.bpmSlider?.addEventListener('input', e => setMetronomeBpm(e.target.value));
+  $('btnMetroMinus5')?.addEventListener('click', e => {
+    e.currentTarget.blur();
+    setMetronomeBpm(metroState.bpm - 5);
+  });
+  $('btnMetroMinus1')?.addEventListener('click', e => {
+    e.currentTarget.blur();
+    setMetronomeBpm(metroState.bpm - 1);
+  });
+  $('btnMetroPlus1')?.addEventListener('click', e => {
+    e.currentTarget.blur();
+    setMetronomeBpm(metroState.bpm + 1);
+  });
+  $('btnMetroPlus5')?.addEventListener('click', e => {
+    e.currentTarget.blur();
+    setMetronomeBpm(metroState.bpm + 5);
   });
 
-  $('metroTimeSig')?.addEventListener('change', e => {
+  dom.presets?.addEventListener('click', e => {
+    const btn = e.target.closest('[data-bpm]');
+    if (!btn) return;
+    btn.blur();
+    setMetronomeBpm(btn.dataset.bpm);
+  });
+
+  dom.timeSig?.addEventListener('change', e => {
+    e.currentTarget.blur();
     metroState.beatsPerBar = Number(e.target.value) || 4;
     metroState.currentStep = 0;
     renderBeatDots();
@@ -322,23 +384,31 @@ export function initMetronome({ onWakeLockChange, onStateChange, onBeat } = {}) 
     notifyStateChange();
   });
 
-  $('metroSubdiv')?.addEventListener('change', e => {
+  dom.subdiv?.addEventListener('change', e => {
+    e.currentTarget.blur();
     metroState.subdiv = Number(e.target.value) || 1;
     metroState.currentStep = 0;
     saveMetroPrefs();
   });
 
-  $('metroAccentToggle')?.addEventListener('change', e => {
+  dom.accentToggle?.addEventListener('change', e => {
+    e.currentTarget.blur();
     metroState.accentFirst = e.target.checked;
     renderBeatDots();
     saveMetroPrefs();
   });
 
-  $('metroVolumeSlider')?.addEventListener('input', e => {
+  dom.volumeSlider?.addEventListener('input', e => {
     metroState.volume = Math.max(0.1, Math.min(1, (Number(e.target.value) || 80) / 100));
     saveMetroPrefs();
   });
 
-  $('btnMetroToggle')?.addEventListener('click', toggleMetronome);
-  $('btnMetroTap')?.addEventListener('click', handleTapTempo);
+  dom.toggleBtn?.addEventListener('click', e => {
+    e.currentTarget.blur();
+    toggleMetronome();
+  });
+  dom.tapBtn?.addEventListener('click', e => {
+    e.currentTarget.blur();
+    handleTapTempo();
+  });
 }
