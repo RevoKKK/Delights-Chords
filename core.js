@@ -3,9 +3,11 @@ import {
   shouldUseFlats,
   getChordsForKey,
   renderSongHtml,
+  renderStrummingHtml,
   convertChordsOverLyrics,
   extractPlainLyrics,
   isTabLine,
+  isBarProgressionLine,
   isPlayableChord
 } from './parser.js';
 
@@ -45,7 +47,7 @@ import {
   getAudioScrollMode
 } from './audio-scroll.js';
 
-export const APP_VERSION = 'v0.0.2';
+export const APP_VERSION = 'v0.0.3';
 
 // ============================================================
 // 1. FIREBASE & GOOGLE IDENTITY CONFIG
@@ -120,6 +122,7 @@ const state = {
   ignoreNextPop: false,
   forceLibraryOnPop: false,
   openSongAfterPop: null,
+  songMenuOpen: false,
 
   // Visual Tab Builder state
   tabCols: 16,
@@ -139,6 +142,7 @@ const state = {
   viewCapo: 0,
   viewScrollSpeed: 35,
   showChordsBar: false,
+  showStrumBar: false,
   songBpmMetroActive: false,
 
   // Chord modal state
@@ -307,6 +311,19 @@ function anyModalOpen() {
   return state.modalStack.length > 0;
 }
 
+function closeSongMenu() {
+  if (!state.songMenuOpen) return;
+  state.songMenuOpen = false;
+  $('songMenuDropdown')?.classList.add('hidden');
+  $('btnSongMenu')?.setAttribute('aria-expanded', 'false');
+}
+
+function toggleSongMenu() {
+  state.songMenuOpen = !state.songMenuOpen;
+  $('songMenuDropdown')?.classList.toggle('hidden', !state.songMenuOpen);
+  $('btnSongMenu')?.setAttribute('aria-expanded', String(state.songMenuOpen));
+}
+
 function pushModalHistory() {
   if (state.modalHistoryOpen) return;
   try {
@@ -324,6 +341,7 @@ function syncSettingsFormFromPrefs() {
 }
 
 function openModal(id) {
+  closeSongMenu();
   if (!state.modalStack.includes(id)) {
     state.modalStack.push(id);
   }
@@ -389,6 +407,7 @@ function resolveConfirm(result, options = {}) {
 }
 
 function showConfirm({ title = 'Confirm', message = '', okText = 'Confirm', danger = true, skipHistoryOnOk = false } = {}) {
+  closeSongMenu();
   if (confirmResolver) resolveConfirm(false, { skipHistory: true });
   $('confirmModalTitle').textContent = title;
   $('confirmModalMessage').textContent = message;
@@ -421,6 +440,7 @@ function closeTopModal(options = {}) {
 
 function closeAllModals(options = {}) {
   const { fromPop = false } = options;
+  closeSongMenu();
   resolveConfirm(false, { skipHistory: true });
   for (const id of ['modalChord', 'modalPaste', 'modalShare', 'modalSettings', 'modalTabBuilder']) {
     $(id).classList.add('hidden');
@@ -729,8 +749,7 @@ function applyFontSize() {
   const clamped = Math.max(12, Math.min(28, Number(state.prefs.fontSize) || 17));
   state.prefs.fontSize = clamped;
   document.documentElement.style.setProperty('--sheet-font-size', `${clamped}px`);
-  if ($('fontSizeSlider')) $('fontSizeSlider').value = String(clamped);
-  if ($('fontSizeVal')) $('fontSizeVal').textContent = `${clamped}px`;
+  if ($('fontSizeVal')) $('fontSizeVal').textContent = String(clamped);
 }
 
 // ============================================================
@@ -1038,7 +1057,6 @@ function updateAuthUI() {
   $('firebaseUnconfiguredNotice').classList.toggle('hidden', configured);
   $('authSignedOut').classList.toggle('hidden', !configured || signedIn);
   $('authSignedIn').classList.toggle('hidden', !configured || !signedIn);
-  $('adminBadge').classList.toggle('hidden', !admin);
   updateAdminToolsUI();
   updateHeaderActions();
 
@@ -1685,18 +1703,26 @@ function updateHeaderActions() {
   const editable = viewName === 'song' && canEditSong(active);
   const canCopyToLib = viewName === 'song' && isAdmin() && !isShared && Boolean(active && active.source === 'personal');
   const shareable = viewName === 'song' && !isShared && Boolean(active) && isSignedIn();
+  const hasMenuItems = editable || shareable || canCopyToLib;
 
   $('btnBack').classList.toggle('hidden', onMainTab);
   $('brandIcon').classList.toggle('hidden', !onMainTab);
+  $('adminBadge').classList.toggle('hidden', !isAdmin() || !onMainTab);
   $('sharedBadge').classList.toggle('hidden', !isShared);
-  $('btnCopyToLibrary').classList.toggle('hidden', !canCopyToLib);
+  $('btnSaveSharedCopy').classList.toggle('hidden', !isShared);
+
+  $('songMenuWrap').classList.toggle('hidden', !hasMenuItems);
   $('btnEditSong').classList.toggle('hidden', !editable);
   $('btnShareSong').classList.toggle('hidden', !shareable);
-  $('btnSaveSharedCopy').classList.toggle('hidden', !isShared);
+  $('btnCopyToLibrary').classList.toggle('hidden', !canCopyToLib);
+
+  if (!hasMenuItems) closeSongMenu();
 }
 
 function setView(viewName, options = {}) {
   const { preserveQuery = false } = options;
+
+  closeSongMenu();
 
   if (state.view === 'song' && viewName !== 'song') {
     stopAutoScroll({ stopMetro: state.songBpmMetroActive });
@@ -1769,6 +1795,8 @@ function pushViewHistory(view, extra = {}) {
 }
 
 async function goBack() {
+  closeSongMenu();
+
   if (state.view === 'editor' && isEditorDirty()) {
     const ok = await showConfirm({
       title: 'Discard Changes?',
@@ -1929,7 +1957,7 @@ function renderLibrary() {
     } else {
       $('emptyTitle').textContent = 'Library is empty';
       $('emptyDesc').textContent = isAdmin()
-        ? 'Add songs in My Songs first, then open any song and tap "Copy to Library" to publish it here.'
+        ? 'Add songs in My Songs first, then open any song and use the ⋮ menu to Copy to Library.'
         : 'Songs published to the Delights Chords library will appear here.';
       $('btnEmptyAdd').classList.add('hidden');
     }
@@ -1952,8 +1980,7 @@ function renderLibrary() {
     if (effKey) chips.push(`<span class="meta-chip accent">Key ${escapeHtml(effKey)}</span>`);
     if (eff.capo > 0) chips.push(`<span class="meta-chip">Capo ${eff.capo}</span>`);
     if (song.bpm) chips.push(`<span class="meta-chip">${song.bpm} BPM</span>`);
-    if (song.source === 'library') chips.push('<span class="meta-chip shared">Library</span>');
-    else if (song.isPublic) chips.push('<span class="meta-chip shared">Shared</span>');
+    if (song.source === 'personal' && song.isPublic) chips.push('<span class="meta-chip shared">Shared</span>');
     for (const t of song.tags.slice(0, 3)) {
       chips.push(`<span class="meta-chip">${escapeHtml(t)}</span>`);
     }
@@ -2067,6 +2094,36 @@ function syncSongBpmChipUI() {
   bpmBtn.setAttribute('aria-pressed', String(active));
 }
 
+function renderStrummingStrip(pattern) {
+  const btn = $('btnToggleStrumBar');
+  const strip = $('strummingStrip');
+  const clean = String(pattern || '').trim();
+
+  if (!clean) {
+    state.showStrumBar = false;
+    btn?.classList.add('hidden');
+    btn?.classList.remove('active');
+    if (strip) {
+      strip.classList.add('hidden');
+      strip.innerHTML = '';
+    }
+    return;
+  }
+
+  btn?.classList.remove('hidden');
+  btn?.classList.toggle('active', state.showStrumBar);
+
+  if (!strip) return;
+  if (!state.showStrumBar) {
+    strip.classList.add('hidden');
+    strip.innerHTML = '';
+    return;
+  }
+
+  strip.innerHTML = renderStrummingHtml(clean);
+  strip.classList.remove('hidden');
+}
+
 function openSong(song, isShared = false, options = {}) {
   const { pushHistory = true } = options;
 
@@ -2087,6 +2144,7 @@ function openSong(song, isShared = false, options = {}) {
   state.viewCapo = eff.capo;
   state.viewScrollSpeed = eff.scrollSpeed;
   state.showChordsBar = Boolean(state.prefs.showChordsBar);
+  state.showStrumBar = false;
 
   if (pushHistory) {
     pushViewHistory('song', { songId: song.id, source: song.source });
@@ -2144,8 +2202,6 @@ function renderSongView(song, syncControls = true) {
       meta.push(`<span class="meta-chip">${escapeHtml(song.tuning)}</span>`);
     }
   }
-  if (song.strumming) meta.push(`<span class="meta-chip">${escapeHtml(song.strumming)}</span>`);
-  if (song.source === 'library' && !state.sharedSong) meta.push('<span class="meta-chip shared">Library</span>');
   for (const t of song.tags) meta.push(`<span class="meta-chip">${escapeHtml(t)}</span>`);
   $('songMetaRow').innerHTML = meta.join('');
 
@@ -2155,13 +2211,14 @@ function renderSongView(song, syncControls = true) {
 
   if (syncControls) {
     $('capoSelect').value = String(state.viewCapo);
-    $('scrollSpeedSlider').value = String(state.viewScrollSpeed);
     $('scrollSpeedVal').textContent = String(state.viewScrollSpeed);
     applyFontSize();
   }
 
   $('transposeReadout').textContent = state.viewTranspose > 0 ? `+${state.viewTranspose}` : String(state.viewTranspose);
   $('btnToggleChordsBar').classList.toggle('active', state.showChordsBar);
+
+  renderStrummingStrip(song.strumming);
 
   const preferFlat = shouldUseFlats(song.key, shapeShift);
   const { html, chords } = renderSongHtml(song.content, shapeShift, preferFlat);
@@ -2176,14 +2233,12 @@ function renderSongView(song, syncControls = true) {
 }
 
 function updateSaveViewPrefsButton(song) {
-  const prefRow = $('perfPrefRow');
   const saveBtn = $('btnSaveViewPrefs');
   const resetBtn = $('btnResetViewPrefs');
 
   if (state.sharedSong) {
     saveBtn.classList.add('hidden');
     resetBtn.classList.add('hidden');
-    prefRow?.classList.add('hidden');
     return;
   }
 
@@ -2193,18 +2248,10 @@ function updateSaveViewPrefsButton(song) {
     state.viewCapo !== eff.capo ||
     state.viewScrollSpeed !== eff.scrollSpeed;
 
-  const speedDiffFromBase = state.viewScrollSpeed !== (song.scrollSpeed || 35);
-  const adminLibSpeedChanged = isAdmin() && song.source === 'library' && speedDiffFromBase;
-
-  if (adminLibSpeedChanged && state.viewTranspose === eff.transposeOffset && state.viewCapo === eff.capo) {
-    saveBtn.textContent = 'Save Default';
-    saveBtn.title = 'Save scroll speed as default for all Library users';
-  } else {
-    saveBtn.textContent = 'Save Prefs';
-    saveBtn.title = isAdmin() && song.source === 'library'
-      ? 'Save scroll speed as Library default and key/capo to your personal prefs'
-      : 'Save your personal preferences for this song';
-  }
+  saveBtn.textContent = 'Save';
+  saveBtn.title = isAdmin() && song.source === 'library'
+    ? 'Save scroll speed as Library default and key/capo to your personal prefs'
+    : 'Save your personal preferences for this song';
 
   saveBtn.classList.toggle('hidden', !dirty);
 
@@ -2214,8 +2261,6 @@ function updateSaveViewPrefsButton(song) {
     state.viewScrollSpeed !== (song.scrollSpeed || 35);
   const canReset = differsFromSongBase || hasSavedPersonalOverride(song.id);
   resetBtn.classList.toggle('hidden', !canReset);
-
-  prefRow?.classList.toggle('hidden', !dirty && !canReset);
 }
 
 function renderChordsUsedStrip(chords) {
@@ -2496,7 +2541,7 @@ function updateScrollButton(counting = false) {
 }
 
 // ============================================================
-// 11. SONG EDITOR, TAP-TO-PLACE CHORDS & VISUAL TAB BUILDER
+// 11. SONG EDITOR, STRUMMING BUILDER, TAP CHORDS & TAB BUILDER
 // ============================================================
 function getEditorFormSnapshot() {
   return JSON.stringify([
@@ -2515,6 +2560,19 @@ function getEditorFormSnapshot() {
 
 function isEditorDirty() {
   return state.view === 'editor' && Boolean(state.editorSnapshot) && getEditorFormSnapshot() !== state.editorSnapshot;
+}
+
+function renderEditorStrumPreview() {
+  const box = $('edStrumPreview');
+  if (!box) return;
+  const val = $('edStrumming').value.trim();
+  if (!val) {
+    box.classList.add('hidden');
+    box.innerHTML = '';
+    return;
+  }
+  box.innerHTML = renderStrummingHtml(val);
+  box.classList.remove('hidden');
 }
 
 function setEditorMode(mode) {
@@ -2563,6 +2621,7 @@ function openEditor(song = null, options = {}) {
   $('edTags').value = song ? song.tags.join(', ') : '';
   $('edNotes').value = song ? song.notes : '';
   $('edContent').value = song ? song.content : '';
+  renderEditorStrumPreview();
 
   const keyChords = getChordsForKey($('edKey').value || 'G');
   state.tapActiveChord = keyChords[0] || 'G';
@@ -2613,11 +2672,15 @@ function renderQuickChordChips() {
     return `<button type="button" class="quick-chip${sel}" data-chord-chip="${escapeHtml(c)}">${escapeHtml(c)}</button>`;
   });
 
+  const barButton = inTap
+    ? []
+    : ['<button type="button" class="quick-chip chip-meta" data-insert="| " title="Insert bar divider for Full/Half bar">| Bar</button>'];
+
   const metaButtons = inTap
     ? []
     : sections.map(x => `<button type="button" class="quick-chip chip-meta" data-insert="${escapeHtml(x)}\n">${escapeHtml(x.replace(/[{}]/g, ''))}</button>`);
 
-  $('quickChordChips').innerHTML = [...chordButtons, ...metaButtons].join('');
+  $('quickChordChips').innerHTML = [...chordButtons, ...barButton, ...metaButtons].join('');
 }
 
 function insertAtCursor(textarea, text) {
@@ -2707,11 +2770,11 @@ function renderTapEditor() {
 
     if (/^\{(?:sot|start_of_tab|tab)\}$/i.test(trimmed)) {
       inTab = true;
-      html.push(`<div class="tap-line-section">Guitar Tab</div>`);
+      html.push('<div class="tap-line-section">Guitar Tab</div>');
       return;
     }
 
-    if (isTabLine(line)) {
+    if (isTabLine(line) || isBarProgressionLine(line)) {
       html.push(`<div class="tap-line-tab">${escapeHtml(line)}</div>`);
       return;
     }
@@ -3111,6 +3174,13 @@ function bindEvents() {
     }
   });
 
+  // Close header song menu when clicking outside
+  document.addEventListener('click', e => {
+    if (state.songMenuOpen && !e.target.closest('#songMenuWrap')) {
+      closeSongMenu();
+    }
+  });
+
   $('btnBack').addEventListener('click', goBack);
 
   const handleAddSongClick = () => {
@@ -3123,14 +3193,27 @@ function bindEvents() {
   $('btnAddSong').addEventListener('click', handleAddSongClick);
   $('btnEmptyAdd').addEventListener('click', handleAddSongClick);
 
-  $('btnCopyToLibrary').addEventListener('click', copyCurrentSongToLibrary);
+  // Header Song Action Dropdown Menu (⋮)
+  $('btnSongMenu').addEventListener('click', e => {
+    e.stopPropagation();
+    toggleSongMenu();
+  });
 
   $('btnEditSong').addEventListener('click', () => {
+    closeSongMenu();
     const song = getActiveSong();
     if (song && canEditSong(song)) openEditor(song);
   });
 
-  $('btnShareSong').addEventListener('click', openShareModal);
+  $('btnShareSong').addEventListener('click', () => {
+    closeSongMenu();
+    openShareModal();
+  });
+
+  $('btnCopyToLibrary').addEventListener('click', () => {
+    closeSongMenu();
+    copyCurrentSongToLibrary();
+  });
 
   $('btnSaveSharedCopy').addEventListener('click', async () => {
     if (!state.sharedSong) return;
@@ -3339,7 +3422,7 @@ function bindEvents() {
     }
   });
 
-  // Song performance controls
+  // Song performance controls (Stepper buttons)
   $('btnToggleFav').addEventListener('click', async () => {
     const song = getActiveSong();
     if (!song || state.sharedSong) return;
@@ -3381,17 +3464,50 @@ function bindEvents() {
     renderSongView(song, false);
   });
 
-  $('fontSizeSlider').addEventListener('input', e => {
-    state.prefs.fontSize = Number(e.target.value) || 17;
+  // Text Size Stepper (− / + / tap number to reset to 17)
+  $('btnFontDown').addEventListener('click', () => {
+    state.prefs.fontSize = Math.max(12, (Number(state.prefs.fontSize) || 17) - 1);
     applyFontSize();
     savePrefs();
   });
 
-  $('scrollSpeedSlider').addEventListener('input', e => {
-    state.viewScrollSpeed = Number(e.target.value) || 35;
+  $('btnFontUp').addEventListener('click', () => {
+    state.prefs.fontSize = Math.min(28, (Number(state.prefs.fontSize) || 17) + 1);
+    applyFontSize();
+    savePrefs();
+  });
+
+  $('fontSizeVal').addEventListener('click', () => {
+    if (state.prefs.fontSize === 17) return;
+    state.prefs.fontSize = 17;
+    applyFontSize();
+    savePrefs();
+    showToast('Text size reset to 17');
+  });
+
+  // Scroll Speed Stepper (−5 / +5 / tap number to reset to song default)
+  const updateSpeedStep = nextVal => {
+    state.viewScrollSpeed = Math.max(1, Math.min(100, nextVal));
     $('scrollSpeedVal').textContent = String(state.viewScrollSpeed);
     const song = getActiveSong();
     if (song) updateSaveViewPrefsButton(song);
+  };
+
+  $('btnSpeedDown').addEventListener('click', () => {
+    updateSpeedStep(state.viewScrollSpeed - 5);
+  });
+
+  $('btnSpeedUp').addEventListener('click', () => {
+    updateSpeedStep(state.viewScrollSpeed === 1 ? 5 : state.viewScrollSpeed + 5);
+  });
+
+  $('scrollSpeedVal').addEventListener('click', () => {
+    const song = getActiveSong();
+    if (!song) return;
+    const defaultSpeed = song.scrollSpeed || 35;
+    if (state.viewScrollSpeed === defaultSpeed) return;
+    updateSpeedStep(defaultSpeed);
+    showToast(`Speed reset to ${defaultSpeed}`);
   });
 
   $('btnToggleChordsBar').addEventListener('click', () => {
@@ -3399,6 +3515,13 @@ function bindEvents() {
     if (!song) return;
     state.showChordsBar = !state.showChordsBar;
     renderSongView(song, false);
+  });
+
+  $('btnToggleStrumBar').addEventListener('click', () => {
+    const song = getActiveSong();
+    if (!song || !song.strumming) return;
+    state.showStrumBar = !state.showStrumBar;
+    renderStrummingStrip(song.strumming);
   });
 
   // Save Prefs (Admin on Library song -> Scroll Speed becomes Library Default; Transpose/Capo remain personal)
@@ -3572,7 +3695,44 @@ function bindEvents() {
     renderChordModalVoicing();
   });
 
-  // Editor controls
+  // Editor controls & Strumming Quick-Tap Builder
+  $('edStrumming').addEventListener('input', renderEditorStrumPreview);
+
+  $('strumQuickBtns').addEventListener('click', e => {
+    const input = $('edStrumming');
+    const addBtn = e.target.closest('[data-strum-add]');
+    if (addBtn) {
+      const tok = addBtn.dataset.strumAdd;
+      const cur = input.value;
+      if (tok === '-' || tok === '|') {
+        const trimmedEnd = cur.replace(/\s+$/, '');
+        input.value = trimmedEnd ? `${trimmedEnd} ${tok} ` : `${tok} `;
+      } else {
+        input.value = cur + tok;
+      }
+      renderEditorStrumPreview();
+      return;
+    }
+
+    const presetBtn = e.target.closest('[data-strum-preset]');
+    if (presetBtn) {
+      input.value = presetBtn.dataset.strumPreset;
+      renderEditorStrumPreview();
+      return;
+    }
+
+    const actionBtn = e.target.closest('[data-strum-action]');
+    if (actionBtn) {
+      const action = actionBtn.dataset.strumAction;
+      if (action === 'clear') {
+        input.value = '';
+      } else if (action === 'back') {
+        input.value = input.value.replace(/\s*[^\s]\s*$/, '').replace(/\s+$/, '');
+      }
+      renderEditorStrumPreview();
+    }
+  });
+
   $('edKey').addEventListener('change', () => {
     const chords = getChordsForKey($('edKey').value || 'G');
     if (chords.length) {
@@ -4050,6 +4210,11 @@ function bindEvents() {
   // Keyboard shortcuts
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') {
+      if (state.songMenuOpen) {
+        closeSongMenu();
+        e.preventDefault();
+        return;
+      }
       if (closeTopModal()) e.preventDefault();
       return;
     }
@@ -4078,6 +4243,8 @@ function bindEvents() {
 
   // Browser / Android Back navigation (Modal-first + Clean view stack)
   window.addEventListener('popstate', async e => {
+    closeSongMenu();
+
     if (state.ignoreNextPop) {
       state.ignoreNextPop = false;
       return;

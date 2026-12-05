@@ -5,7 +5,7 @@
 <h1 align="center">Delights Chords</h1>
 
 <p align="center">
-  Your offline-ready guitar songbook with lyrics, chords, tabs, live transposition, hybrid hands-free auto-scroll, chord library, visual guitar tuner, and metronome.
+  Your offline-ready guitar songbook with lyrics, chords, bar progressions, tabs, visual strumming patterns, live transposition, hybrid hands-free auto-scroll, chord library, visual guitar tuner, and metronome.
 </p>
 
 <p align="center">
@@ -32,7 +32,7 @@ You can browse, play, look up chords, tune, and practice without an account. Sig
 | Feature | Guest | Signed In |
 | :--- | :---: | :---: |
 | Browse, search & play **Public Library** songs | ✓ | ✓ |
-| Live transpose, capo, text size & hybrid auto-scroll | ✓ | ✓ |
+| Live transpose, capo, text size, strumming & hybrid auto-scroll | ✓ | ✓ |
 | Full **Chords Library** & interactive voicing diagrams | ✓ | ✓ |
 | Built-in **Guitar Tuner** & **Metronome** | ✓ | ✓ |
 | Open & play shared song links | ✓ | ✓ |
@@ -62,20 +62,21 @@ Inside **Library** and **My Songs**, you can search by title, artist, tags, or l
 
 Tap any song card to open the performance sheet:
 
-* **Transpose:** Tap `−` or `+` to shift the key up or down (from `-11` to `+11`). Tap the number in the middle to reset back to `0`.
+* **Transpose:** Tap `−` or `+` to shift the key up or down (`-11` to `+11`). Tap the number in the middle to reset back to `0`.
 * **Capo:** Choose a capo fret (`None` to `11`). To automatically adjust displayed chord shapes for your capo, enable **Auto-transpose chord shapes for Capo** in **Settings ⚙**.
-* **BPM Metronome Toggle:** If a song has a BPM tag (e.g., `♩ 92 BPM`), tap it to start the metronome at that tempo and highlight the chip. Tap it again to stop and return the chip to normal—pausing auto-scroll or leaving the song also stops it automatically.
+* **Text Size:** Tap `−` or `+` (`12`–`28`) to adjust readability, or tap the number in the middle to reset to `17`.
+* **Scroll Speed:** Tap `−` or `+` (`1`–`100`) to adjust scroll speed in clean steps, or tap the number in the middle to reset to the song's default speed.
+* **Chords Strip:** Tap **Chords** in the toolbar to show or hide the horizontal strip of all chord diagrams used in the song. You can also tap any chord directly in the lyrics or bar progressions to view all voicings and fingerings.
+* **Visual Strumming Pattern:** When a song includes a strumming pattern, tap **Strum** next to **Chords** to open the visual strumming strip showing Down (`↓`), Up (`↑`), Mute (`✕`), and Rest (`·`) arrows with beat counts (`1 & 2 & 3 & 4 &`).
+* **Save & Reset:** When you adjust transpose, capo, or scroll speed, **Reset** and **Save** appear on the right side of the **Chords / Strum** toolbar row. Tap **Save** to store your personal settings across devices, or tap **Reset** to restore the song's defaults.
+* **BPM Metronome Toggle:** If a song has a BPM tag (e.g., `♩ 92 BPM`), tap it to start the metronome at that tempo. Tap it again to stop—pausing auto-scroll or leaving the song also stops it automatically.
 * **Song Tuning Shortcut:** If a song uses an alternate tuning (e.g., `🎸 Drop D`, `🎸 Half-Step Down (Eb)`), tap the tuning chip to jump straight to the **Tuner** pre-set to that tuning.
-* **Chord Diagrams:**
-  * Tap any highlighted chord in the lyrics to view its fretboard diagram and switch between voicings using **‹ Prev** and **Next ›**.
-  * Tap **Chords** in the toolbar to toggle the horizontal **Chords Strip** showing all chords used in the song.
-* **Text Size:** Drag the **Text** slider (`12px`–`28px`) to adjust readability.
+* **Song Options Menu (`⋮`):** Tap **`⋮`** in the top-right header to access **Edit Song** and **Share Song**.
 * **Hybrid Auto-Scroll:** Choose your scroll mode from the floating bottom dock:
-  * **Auto:** Classic smooth auto-scroll using the **Speed** slider (`1`–`100`). Tap **▶ Scroll** (or **double-tap** anywhere on the lyrics) to start or pause.
+  * **Auto:** Smooth auto-scroll controlled by **Speed**. Tap **▶ Scroll** (or **double-tap** anywhere on the lyrics) to start or pause.
   * **Mic Sound:** Listens to your guitar via microphone—scrolls smoothly while you play and automatically pauses when you stop.
   * **Mic Chord:** Follows each chord in sequence, highlighting the active chord and advancing line by line as you play (best in quiet environments with clear guitar sound).
   * Manually scrolling with your finger or mouse wheel temporarily yields auto-scroll so you can reposition anytime. Tap **↑** to return to the top. The screen stays awake automatically while scrolling.
-* **Save Prefs & Reset:** When you adjust transpose, capo, or scroll speed, **Save Prefs** and **Reset** appear below the Text and Speed sliders. Tap **Save Prefs** to store your personal settings across devices, or tap **Reset** to restore the song's defaults (Library songs use the curated default scroll speed unless overridden by your saved preference).
 
 ---
 
@@ -113,30 +114,37 @@ Open the **Metronome** tab in the bottom bar to practice in time:
 
 ## Creating & Editing Songs
 
-Open the **My Songs** tab and tap **+ Song** (or tap **Edit** inside one of your songs) to open the editor.
+Open the **My Songs** tab and tap **+ Song** (or open a song and choose **Edit Song** from the **`⋮`** menu) to open the editor.
 
-1. **Song Details:** Fill in the **Song Title** (required), Artist, Key (Major or Minor, including flat keys), Capo, BPM, Tuning (choose from the dropdown presets), Strumming pattern, Tags (comma-separated), and Personal Notes.
-2. **Quick Insert Chips:** Tap any chord chip above the editor to insert `[Chord]` at your cursor, or tap `{Intro}`, `{Verse}`, `{Chorus}`, `{Bridge}`, or `{Solo}` to insert section headings.
-3. **Tap Chords Mode (Mobile-Friendly):**
+1. **Song Details:** Fill in the **Song Title** (required), Artist, Key (Major or Minor, including flat keys), Capo, BPM, Tuning (dropdown presets), Tags (comma-separated), and Personal Notes.
+2. **Strumming Pattern Builder:** Type a pattern or use the quick-tap buttons (`↓ D`, `↑ U`, `✕ X`, `· −`, `|`) and common presets (`D-DU-UDU`, `D-D-DUDU`, `D-DU-DU`) with a live visual arrow preview underneath.
+3. **Quick Insert Chips:** Tap any chord chip above the editor to insert `[Chord]` at your cursor, tap **`| Bar`** to build full/half-bar progressions, or tap `{Intro}`, `{Verse}`, `{Chorus}`, `{Bridge}`, or `{Solo}` to insert section headings.
+4. **Bar Progressions (Full Bar & Half Bar):** Anywhere in a song (`{Intro}`, `{Solo}`, instrumental breaks, or outro), wrap chord-only lines with `|` bars:
+   * **Full Bar (1 chord per bar):** `| [G] | [Em] |`
+   * **Half Bar (2 chords in 1 bar):** `| [C] [D] | [G] |`
+   * **Repeats:** Add `x2` / `x4` at the end of a line, or `%` inside a bar to repeat the previous bar.
+5. **Tap Chords Mode (Mobile-Friendly):**
    * Type or paste plain lyrics in **Text Edit**, then tap **Tap Chords**.
    * Select a chord chip (or type a custom chord like `F#m7` and tap **Use**).
    * Toggle **Word** or **Syllable** mode (useful for placing chords precisely on English or Burmese syllables).
    * Tap any word or syllable to place the selected chord, tap a chord pill (`✕`) to remove it, or tap `+ [Chord]` at the end of a line.
-4. **Visual Guitar Tab Builder:**
+6. **Visual Guitar Tab Builder:**
    * Tap **Tab Builder** to open the 6-string grid (`e B G D A E`).
    * Tap a grid cell, then tap a fret (`0`–`22`, `x`) or technique (`h`, `p`, `/`, `\`, `b`, `~`).
    * Turn **Stack: On** to enter multiple strings on the same beat column for chord voicings without advancing the cursor.
    * Use **−4 Steps** / **+4 Steps** to adjust tab length, then tap **Insert Tab**.
-5. **Paste & Convert:**
+7. **Paste & Convert:**
    * Tap **Paste**, paste traditional chords-above-lyrics text, and tap **Convert & Insert** to turn it into inline `[Chord]` format automatically (guitar tabs stay untouched).
-6. **Preview & Save:** Tap **Preview** to check the rendered sheet before tapping **Save Song**.
+8. **Preview & Save:** Tap **Preview** to check the rendered sheet before tapping **Save Song**.
 
 ### Formatting Quick Reference
 
 | What You Type | How It Displays |
 | :--- | :--- |
 | `[G]Amazing [C]grace how [G]sweet` | Chords aligned directly above the lyrics |
-| `{Intro}`, `{Verse 1}`, `{Chorus}` | Section heading badge |
+| `\| [G] \| [Em] \| [C] [D] \| [G] \| x2` | Bar progression (Full Bar, Half Bar & repeat badge) |
+| `\| [G] \| % \|` | Repeat previous bar symbol inside measure |
+| `{Intro}`, `{Verse 1}`, `{Chorus}`, `{Solo}` | Section heading badge |
 | `{c: Fingerpick softly}` | Italic performance note |
 | `{sot}` ... `{eot}` | Monospace guitar tablature block |
 | `e\|--0--2--3--\|` | Auto-detected guitar tab line |
@@ -145,7 +153,7 @@ Open the **My Songs** tab and tap **+ Song** (or tap **Edit** inside one of your
 
 ## Sharing Songs
 
-Sign in, open any song, and tap **Share**:
+Sign in, open any song, tap **`⋮`** in the top-right header, and select **Share Song**:
 
 * **Library Songs:** Copy the direct link or use your device's native **Share…** menu. Anyone with the link can open and play the song without signing in.
 * **Personal Songs (My Songs):** Turn on **Enable Public Read-Only Link** to generate a shareable URL. Friends can view, transpose, and auto-scroll your song without logging in—or tap **Save Copy** (when signed in) to copy it into their own **My Songs**. Turn the switch off at any time to disable the link.
@@ -168,4 +176,4 @@ Tap **⚙** in the top-right corner to open **Settings**:
 | :--- | :--- |
 | `Space` | Start / pause auto-scroll in Song View |
 | `←` / `→` | Previous / next chord voicing in Diagram Modal |
-| `Esc` | Close the open dialog |
+| `Esc` | Close the open dialog or menu |

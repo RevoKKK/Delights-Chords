@@ -1,4 +1,5 @@
-const CACHE_NAME = 'delights-chords-v0.0.2';
+const CACHE_NAME = 'delights-chords-v0.0.3';
+const STATIC_CACHE_NAME = 'delights-chords-static-v1';
 const SDK_CACHE_NAME = 'delights-chords-sdk-11.0.2';
 
 const CORE_ASSETS = [
@@ -14,7 +15,8 @@ const CORE_ASSETS = [
   './manifest.json'
 ];
 
-const ICON_ASSETS = [
+const STATIC_ASSETS = [
+  './guitar.json',
   './Assets/icon-192.png',
   './Assets/icon-512.png',
   './Assets/icon-maskable-512.png',
@@ -33,13 +35,9 @@ function getScopeBase() {
   return self.registration?.scope || new URL('./', self.location.href).href;
 }
 
-function getCacheablePathSet() {
+function getPathSet(assets) {
   const base = getScopeBase();
-  return new Set(
-    [...CORE_ASSETS, ...ICON_ASSETS, './guitar.json'].map(
-      asset => new URL(asset, base).pathname
-    )
-  );
+  return new Set(assets.map(asset => new URL(asset, base).pathname));
 }
 
 self.addEventListener('message', event => {
@@ -52,7 +50,7 @@ self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
 
-    // Bypass browser HTTP cache so stale app shell files are never re-cached on update
+    // Always fetch fresh lightweight app shell code files on update
     await Promise.all(
       CORE_ASSETS.map(async asset => {
         const res = await fetch(new Request(asset, { cache: 'reload' }));
@@ -61,30 +59,25 @@ self.addEventListener('install', event => {
       })
     );
 
-    // Fetch updated guitar.json on install; fall back to prior cache only if offline
-    try {
-      const res = await fetch(new Request('./guitar.json', { cache: 'reload' }));
-      if (res.ok) {
-        await cache.put('./guitar.json', res);
-      } else {
-        throw new Error(`HTTP ${res.status}`);
-      }
-    } catch {
-      const existingGuitar = await caches.match('./guitar.json');
-      if (existingGuitar) {
-        await cache.put('./guitar.json', existingGuitar.clone());
-      }
-    }
-
-    // Cache PNG app icons without blocking install if any icon isn't uploaded yet
+    // Reuse existing cached guitar.json & PNG icons for fast auto-updates; fetch only if missing
+    const staticCache = await caches.open(STATIC_CACHE_NAME);
     await Promise.allSettled(
-      ICON_ASSETS.map(async icon => {
-        const res = await fetch(new Request(icon, { cache: 'reload' }));
-        if (res.ok) await cache.put(icon, res);
+      STATIC_ASSETS.map(async asset => {
+        const inStatic = await staticCache.match(asset);
+        if (inStatic && inStatic.ok) return;
+
+        const fromPriorCache = await caches.match(asset);
+        if (fromPriorCache && fromPriorCache.ok) {
+          await staticCache.put(asset, fromPriorCache.clone());
+          return;
+        }
+
+        const res = await fetch(new Request(asset, { cache: 'reload' }));
+        if (res.ok) await staticCache.put(asset, res);
       })
     );
 
-    // Warm pinned Firebase SDK modules for reliable offline startup
+    // Warm pinned Firebase SDK modules only if not already cached
     try {
       const sdkCache = await caches.open(SDK_CACHE_NAME);
       await Promise.allSettled(
@@ -103,10 +96,11 @@ self.addEventListener('install', event => {
 
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
+    const keep = new Set([CACHE_NAME, STATIC_CACHE_NAME, SDK_CACHE_NAME]);
     const keys = await caches.keys();
     await Promise.all(
       keys
-        .filter(k => k.startsWith('delights-chords-') && k !== CACHE_NAME && k !== SDK_CACHE_NAME)
+        .filter(k => k.startsWith('delights-chords-') && !keep.has(k))
         .map(k => caches.delete(k))
     );
     await self.clients.claim();
@@ -163,11 +157,30 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // Strict versioned Cache-First for known app shell assets, icons, and guitar.json
-  const cacheablePaths = getCacheablePathSet();
-  if (!cacheablePaths.has(url.pathname)) return;
-
   const cleanUrl = `${url.origin}${url.pathname}`;
+
+  // Persistent Cache-First for static assets (guitar.json & icons)
+  const staticPaths = getPathSet(STATIC_ASSETS);
+  if (staticPaths.has(url.pathname)) {
+    event.respondWith((async () => {
+      const staticCache = await caches.open(STATIC_CACHE_NAME);
+      const cached = await staticCache.match(cleanUrl);
+      if (cached) return cached;
+      try {
+        const fresh = await fetch(cleanUrl);
+        if (fresh.ok) await staticCache.put(cleanUrl, fresh.clone());
+        return fresh;
+      } catch {
+        return Response.error();
+      }
+    })());
+    return;
+  }
+
+  // Strict versioned Cache-First for core app shell files
+  const corePaths = getPathSet(CORE_ASSETS);
+  if (!corePaths.has(url.pathname)) return;
+
   event.respondWith((async () => {
     const cache = await caches.open(CACHE_NAME);
     const cached = await cache.match(cleanUrl);

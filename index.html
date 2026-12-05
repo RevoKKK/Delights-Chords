@@ -32,10 +32,15 @@
       </div>
     </div>
     <div class="header-actions">
-      <button id="btnCopyToLibrary" class="btn btn-teal btn-sm hidden" title="Copy song to public Library">Copy to Library</button>
-      <button id="btnEditSong" class="btn btn-ghost btn-sm hidden">Edit</button>
-      <button id="btnShareSong" class="btn btn-ghost btn-sm hidden">Share</button>
       <button id="btnSaveSharedCopy" class="btn btn-primary btn-sm hidden">Save Copy</button>
+      <div id="songMenuWrap" class="header-menu-wrap hidden">
+        <button type="button" id="btnSongMenu" class="icon-btn" aria-label="Song actions" aria-haspopup="menu" aria-expanded="false" title="Song options">⋮</button>
+        <div id="songMenuDropdown" class="header-dropdown hidden" role="menu">
+          <button type="button" id="btnEditSong" class="dropdown-item hidden" role="menuitem">Edit Song</button>
+          <button type="button" id="btnShareSong" class="dropdown-item hidden" role="menuitem">Share Song</button>
+          <button type="button" id="btnCopyToLibrary" class="dropdown-item dropdown-item-teal hidden" role="menuitem">Copy to Library</button>
+        </div>
+      </div>
       <button id="btnSettings" class="icon-btn" aria-label="Settings" title="Settings">⚙</button>
     </div>
   </header>
@@ -98,56 +103,63 @@
 
       <!-- Performance Toolbar -->
       <div class="perf-toolbar">
-        <div class="perf-toolbar-row">
-          <div class="perf-controls-main">
-            <div class="tool-group">
-              <span class="tool-label">Transpose</span>
-              <button id="btnTransDown" class="tool-btn" aria-label="Transpose down">−</button>
-              <button type="button" id="transposeReadout" class="tool-val tool-val-btn" title="Tap to reset transpose" aria-label="Reset transpose to 0">0</button>
-              <button id="btnTransUp" class="tool-btn" aria-label="Transpose up">+</button>
-            </div>
+        <div class="perf-row">
+          <div class="tool-group">
+            <span class="tool-label">Transpose</span>
+            <button type="button" id="btnTransDown" class="tool-btn" aria-label="Transpose down">−</button>
+            <button type="button" id="transposeReadout" class="tool-val tool-val-btn" title="Tap to reset transpose" aria-label="Reset transpose to 0">0</button>
+            <button type="button" id="btnTransUp" class="tool-btn" aria-label="Transpose up">+</button>
+          </div>
 
-            <div class="tool-group">
-              <label for="capoSelect" class="tool-label">Capo</label>
-              <select id="capoSelect" class="compact-select">
-                <option value="0">None</option>
-                <option value="1">1</option>
-                <option value="2">2</option>
-                <option value="3">3</option>
-                <option value="4">4</option>
-                <option value="5">5</option>
-                <option value="6">6</option>
-                <option value="7">7</option>
-                <option value="8">8</option>
-                <option value="9">9</option>
-                <option value="10">10</option>
-                <option value="11">11</option>
-              </select>
-            </div>
-
-            <button id="btnToggleChordsBar" class="tool-btn" title="Toggle chords strip">Chords</button>
+          <div class="tool-group">
+            <label for="capoSelect" class="tool-label">Capo</label>
+            <select id="capoSelect" class="compact-select">
+              <option value="0">None</option>
+              <option value="1">1</option>
+              <option value="2">2</option>
+              <option value="3">3</option>
+              <option value="4">4</option>
+              <option value="5">5</option>
+              <option value="6">6</option>
+              <option value="7">7</option>
+              <option value="8">8</option>
+              <option value="9">9</option>
+              <option value="10">10</option>
+              <option value="11">11</option>
+            </select>
           </div>
         </div>
 
-        <div class="perf-sliders-row">
-          <div class="tool-slider-group">
-            <label for="fontSizeSlider" class="tool-label">Text</label>
-            <input id="fontSizeSlider" type="range" min="12" max="28" value="17" aria-label="Text size">
-            <span id="fontSizeVal" class="tool-slider-val">17px</span>
+        <div class="perf-row perf-row-divider">
+          <div class="tool-group">
+            <span class="tool-label">Text</span>
+            <button type="button" id="btnFontDown" class="tool-btn" aria-label="Decrease text size">−</button>
+            <button type="button" id="fontSizeVal" class="tool-val tool-val-btn" title="Tap to reset text size" aria-label="Reset text size to 17">17</button>
+            <button type="button" id="btnFontUp" class="tool-btn" aria-label="Increase text size">+</button>
           </div>
 
-          <div class="tool-slider-group">
-            <label for="scrollSpeedSlider" class="tool-label">Speed</label>
-            <input id="scrollSpeedSlider" type="range" min="1" max="100" value="35" aria-label="Scroll speed">
-            <span id="scrollSpeedVal" class="tool-slider-val">35</span>
+          <div class="tool-group">
+            <span class="tool-label">Speed</span>
+            <button type="button" id="btnSpeedDown" class="tool-btn" aria-label="Decrease scroll speed">−</button>
+            <button type="button" id="scrollSpeedVal" class="tool-val tool-val-btn" title="Tap to reset scroll speed" aria-label="Reset scroll speed">35</button>
+            <button type="button" id="btnSpeedUp" class="tool-btn" aria-label="Increase scroll speed">+</button>
           </div>
         </div>
 
-        <div id="perfPrefRow" class="perf-pref-row hidden">
-          <button type="button" id="btnResetViewPrefs" class="btn btn-ghost btn-xs hidden" title="Reset to default song settings">Reset</button>
-          <button type="button" id="btnSaveViewPrefs" class="btn btn-primary btn-xs hidden" title="Save preferences for this song">Save Prefs</button>
+        <div class="perf-row perf-row-divider perf-actions-row">
+          <div class="perf-toggles-left">
+            <button type="button" id="btnToggleChordsBar" class="tool-btn" title="Toggle chords strip">Chords</button>
+            <button type="button" id="btnToggleStrumBar" class="tool-btn hidden" title="Toggle visual strumming pattern">Strum</button>
+          </div>
+          <div class="perf-prefs-right">
+            <button type="button" id="btnResetViewPrefs" class="btn btn-ghost btn-xs hidden" title="Reset to default song settings">Reset</button>
+            <button type="button" id="btnSaveViewPrefs" class="btn btn-primary btn-xs hidden" title="Save preferences for this song">Save</button>
+          </div>
         </div>
       </div>
+
+      <!-- Visual Strumming Pattern Strip -->
+      <div id="strummingStrip" class="strum-strip hidden"></div>
 
       <!-- Chords Used Strip -->
       <div id="chordsUsedStrip" class="chords-strip hidden"></div>
@@ -230,7 +242,7 @@
           </label>
         </div>
 
-        <div class="form-grid-3">
+        <div class="form-grid-2">
           <label class="field">
             <span>Tuning</span>
             <select id="edTuning">
@@ -243,13 +255,27 @@
             </select>
           </label>
           <label class="field">
-            <span>Strumming</span>
-            <input id="edStrumming" type="text" placeholder="D - DU - UDU">
-          </label>
-          <label class="field">
             <span>Tags (comma separated)</span>
             <input id="edTags" type="text" placeholder="Acoustic, Burmese, Ballad">
           </label>
+        </div>
+
+        <div class="field strum-editor-field">
+          <label for="edStrumming"><span>Strumming Pattern</span></label>
+          <input id="edStrumming" type="text" placeholder="e.g. D - DU - UDU">
+          <div id="strumQuickBtns" class="strum-quick-row">
+            <button type="button" class="strum-key down" data-strum-add="D" title="Down strum">↓ D</button>
+            <button type="button" class="strum-key up" data-strum-add="U" title="Up strum">↑ U</button>
+            <button type="button" class="strum-key mute" data-strum-add="X" title="Mute / Chuck">✕ X</button>
+            <button type="button" class="strum-key" data-strum-add="-" title="Rest / Hold">· −</button>
+            <button type="button" class="strum-key" data-strum-add="|" title="Bar divider">|</button>
+            <button type="button" class="strum-key" data-strum-action="back" title="Backspace">⌫</button>
+            <button type="button" class="strum-key clear" data-strum-action="clear" title="Clear">Clear</button>
+            <button type="button" class="strum-preset-btn" data-strum-preset="D - DU - UDU">D-DU-UDU</button>
+            <button type="button" class="strum-preset-btn" data-strum-preset="D - D - DUDU">D-D-DUDU</button>
+            <button type="button" class="strum-preset-btn" data-strum-preset="D - DU - DU">D-DU-DU</button>
+          </div>
+          <div id="edStrumPreview" class="strum-preview hidden"></div>
         </div>
 
         <label class="field">
@@ -259,7 +285,7 @@
 
         <div class="editor-toolbar">
           <div class="editor-toolbar-top">
-            <span class="tool-label">Lyrics, Chords <code>[G]</code> & Tabs</span>
+            <span class="tool-label">Lyrics, Chords <code>[G]</code>, Bars <code>|</code> & Tabs</span>
             <div class="editor-toolbar-btns">
               <button type="button" id="btnToggleTapMode" class="btn btn-ghost btn-xs">Tap Chords</button>
               <button type="button" id="btnOpenTabBuilder" class="btn btn-ghost btn-xs">Tab Builder</button>
@@ -270,7 +296,7 @@
           <div id="quickChordChips" class="quick-chips"></div>
         </div>
 
-        <textarea id="edContent" class="editor-textarea" rows="14" placeholder="{Intro}&#10;Tap 'Tab Builder' above to create guitar tabs without typing dashes&#10;&#10;{Verse 1}&#10;[G]Write lyrics first, then use 'Tap Chords' on mobile&#10;[C]to tap words and place [D]chords easily"></textarea>
+        <textarea id="edContent" class="editor-textarea" rows="14" placeholder="{Intro}&#10;| [G] | [Em] | [C] [D] | [G] | x2&#10;&#10;{Verse 1}&#10;[G]Write lyrics first, then use 'Tap Chords' on mobile&#10;[C]to tap words and place [D]chords easily"></textarea>
 
         <!-- Tap-to-Place Chord Mode -->
         <div id="edTapEditor" class="tap-editor-wrap hidden">
