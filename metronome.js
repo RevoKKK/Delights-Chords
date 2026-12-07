@@ -23,7 +23,7 @@ const metroState = {
   running: false,
   bpm: 100,
   beatsPerBar: 4,
-  subdiv: 1, // 1 = quarter, 2 = eighth, 3 = triplet
+  subdiv: 1, // 1 = quarter, 2 = eighth, 3 = triplet, 4 = sixteenth
   accentFirst: true,
   volume: 0.8,
 
@@ -85,7 +85,7 @@ function loadMetroPrefs() {
     if ([1, 2, 3, 4, 6].includes(Number(saved.beatsPerBar))) {
       metroState.beatsPerBar = Number(saved.beatsPerBar);
     }
-    if ([1, 2, 3].includes(Number(saved.subdiv))) {
+    if ([1, 2, 3, 4].includes(Number(saved.subdiv))) {
       metroState.subdiv = Number(saved.subdiv);
     }
     if (typeof saved.accentFirst === 'boolean') {
@@ -114,8 +114,12 @@ function renderBeatDots() {
   if (!row) return;
   const dots = [];
   for (let i = 0; i < metroState.beatsPerBar; i++) {
-    const accentCls = i === 0 && metroState.accentFirst ? ' accent-beat' : '';
-    dots.push(`<span class="metro-beat-dot${accentCls}" data-beat-idx="${i}"></span>`);
+    let cls = 'metro-beat-dot';
+    if (metroState.accentFirst) {
+      if (i === 0) cls += ' accent-beat';
+      else if (metroState.beatsPerBar === 6 && i === 3) cls += ' secondary-accent';
+    }
+    dots.push(`<span class="${cls}" data-beat-idx="${i}"></span>`);
   }
   row.innerHTML = dots.join('');
   dom.beatDots = Array.from(row.children);
@@ -186,6 +190,7 @@ function scheduleClickSound(time, stepIndex) {
   const isMainBeat = stepIndex % metroState.subdiv === 0;
   const beatIdx = Math.floor(stepIndex / metroState.subdiv);
   const isAccent = isMainBeat && beatIdx === 0 && metroState.accentFirst;
+  const isSecondaryAccent = isMainBeat && metroState.beatsPerBar === 6 && beatIdx === 3 && metroState.accentFirst;
 
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
@@ -198,13 +203,17 @@ function scheduleClickSound(time, stepIndex) {
     freq = 1320;
     peak = metroState.volume * 0.9;
     duration = 0.05;
+  } else if (isSecondaryAccent) {
+    freq = 1080;
+    peak = metroState.volume * 0.78;
+    duration = 0.044;
   } else if (isMainBeat) {
     freq = 880;
     peak = metroState.volume * 0.68;
     duration = 0.04;
   }
 
-  osc.type = isAccent ? 'triangle' : 'sine';
+  osc.type = (isAccent || isSecondaryAccent) ? 'triangle' : 'sine';
   osc.frequency.setValueAtTime(freq, time);
   osc.frequency.exponentialRampToValueAtTime(freq * 0.55, time + duration);
 
@@ -222,7 +231,7 @@ function scheduleClickSound(time, stepIndex) {
       metroState.visualTimers.delete(tId);
       if (metroState.running) {
         flashBeatDot(beatIdx);
-        metroState.onBeat({ beatIdx, isAccent });
+        metroState.onBeat({ beatIdx, isAccent, isSecondaryAccent });
       }
     }, delayMs);
     metroState.visualTimers.add(tId);
@@ -386,7 +395,8 @@ export function initMetronome({ onWakeLockChange, onStateChange, onBeat } = {}) 
 
   dom.subdiv?.addEventListener('change', e => {
     e.currentTarget.blur();
-    metroState.subdiv = Number(e.target.value) || 1;
+    const next = Number(e.target.value);
+    metroState.subdiv = [1, 2, 3, 4].includes(next) ? next : 1;
     metroState.currentStep = 0;
     saveMetroPrefs();
   });

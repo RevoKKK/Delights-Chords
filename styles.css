@@ -1491,7 +1491,7 @@ textarea,
   margin-bottom: 12px;
 }
 
-/* Compact Bar Progression Line (Full Bar / Half Bar / Repeat) */
+/* Universal Bar Progression Line (Full / Half / Quarter / Beat Slash / Repeat & Double Barlines) */
 .song-line.bar-line {
   align-items: center;
   row-gap: 6px;
@@ -1516,8 +1516,57 @@ textarea,
   min-height: 1.55em;
 }
 
-.bar-group .bar-cell:last-child {
+.bar-cell.no-left-bar {
+  border-left: none;
+}
+
+.bar-cell.single-end {
   border-right: 2px solid var(--border);
+}
+
+.bar-cell.dbl-start {
+  border-left: 5px double var(--text-muted);
+}
+
+.bar-cell.dbl-end {
+  border-right: 5px double var(--text-muted);
+}
+
+.bar-cell.rep-start {
+  border-left: 5px double var(--teal);
+  padding-left: 5px;
+}
+
+.bar-cell.rep-end {
+  border-right: 5px double var(--teal);
+  padding-right: 5px;
+}
+
+.bar-rep-dots {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.bar-rep-dots.left {
+  margin-right: 2px;
+}
+
+.bar-rep-dots.right {
+  margin-left: 2px;
+}
+
+.bar-rep-dots::before,
+.bar-rep-dots::after {
+  content: "";
+  width: 3.5px;
+  height: 3.5px;
+  border-radius: 50%;
+  background: var(--teal);
+  display: block;
 }
 
 .bar-cell.full-bar {
@@ -1529,6 +1578,7 @@ textarea,
   gap: 4px;
 }
 
+.bar-cell.quarter-bar,
 .bar-cell.multi-bar {
   gap: 4px;
   padding: 2px 7px;
@@ -1547,6 +1597,15 @@ textarea,
   line-height: 1;
 }
 
+.bar-mid-sep {
+  display: inline-block;
+  width: 0;
+  height: 1.05em;
+  border-left: 1.5px dashed rgba(139, 148, 158, 0.5);
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+
 .bar-same {
   font-family: var(--font-mono);
   font-size: 0.9em;
@@ -1556,10 +1615,11 @@ textarea,
 
 .bar-beat {
   font-family: var(--font-mono);
-  font-size: 0.85em;
+  font-size: 0.86em;
   font-weight: 700;
   color: var(--text-muted);
-  opacity: 0.7;
+  opacity: 0.82;
+  padding: 0 2px;
 }
 
 .bar-repeat {
@@ -2176,11 +2236,23 @@ textarea,
   border-color: rgba(245, 158, 11, 0.45);
 }
 
+.metro-beat-dot.secondary-accent {
+  width: 26px;
+  height: 26px;
+  border-color: rgba(20, 184, 166, 0.55);
+}
+
 .metro-beat-dot.active {
   background: var(--teal);
   border-color: var(--teal);
   transform: scale(1.16);
   box-shadow: 0 0 12px rgba(20, 184, 166, 0.6);
+}
+
+.metro-beat-dot.secondary-accent.active {
+  background: #2dd4bf;
+  border-color: #2dd4bf;
+  box-shadow: 0 0 13px rgba(45, 212, 191, 0.7);
 }
 
 .metro-beat-dot.accent-beat.active {
@@ -2392,8 +2464,15 @@ textarea,
 
 .editor-toolbar-btns {
   display: flex;
+  align-items: center;
   gap: 6px;
   flex-wrap: wrap;
+}
+
+.ed-trans-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 /* Bigger Mobile-Friendly Chord Presets */
@@ -3314,6 +3393,16 @@ textarea,
 
   .bar-cell.half-bar {
     min-width: 56px;
+  }
+
+  .bar-cell.quarter-bar,
+  .bar-cell.multi-bar {
+    padding: 2px 5px;
+    gap: 3px;
+  }
+
+  .bar-mid-sep {
+    margin: 0 1px;
   }
 
   .tuner-headstock-svg {

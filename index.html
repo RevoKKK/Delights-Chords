@@ -230,13 +230,13 @@
                 <option value="Cm">Cm</option>
                 <option value="C#m">C#m</option>
                 <option value="Dm">Dm</option>
+                <option value="D#m">D#m</option>
                 <option value="Ebm">Ebm</option>
                 <option value="Em">Em</option>
                 <option value="Fm">Fm</option>
                 <option value="F#m">F#m</option>
                 <option value="Gm">Gm</option>
                 <option value="G#m">G#m</option>
-                <option value="Abm">Abm</option>
               </optgroup>
             </select>
           </label>
@@ -298,8 +298,12 @@
 
         <div class="editor-toolbar">
           <div class="editor-toolbar-top">
-            <span class="tool-label">Lyrics, Chords <code>[G]</code>, <code>[G*]</code> <code>[Gx]</code>, Bars <code>|</code> &amp; Tabs</span>
+            <span class="tool-label">Lyrics, Chords <code>[G]</code>, <code>[G*]</code> <code>[Gx]</code>, Bars <code>|: :|</code> <code>/</code> <code>||</code> &amp; Tabs</span>
             <div class="editor-toolbar-btns">
+              <span class="ed-trans-group" role="group" aria-label="Transpose sheet chords">
+                <button type="button" id="btnEdTransDown" class="btn btn-ghost btn-xs" title="Permanently transpose Key &amp; all chords down 1 semitone">Key −</button>
+                <button type="button" id="btnEdTransUp" class="btn btn-ghost btn-xs" title="Permanently transpose Key &amp; all chords up 1 semitone">Key +</button>
+              </span>
               <button type="button" id="btnToggleTapMode" class="btn btn-ghost btn-xs">Tap Chords</button>
               <button type="button" id="btnOpenTabBuilder" class="btn btn-ghost btn-xs">Tab Builder</button>
               <button type="button" id="btnOpenPaste" class="btn btn-ghost btn-xs">Paste</button>
@@ -309,7 +313,7 @@
           <div id="quickChordChips" class="quick-chips"></div>
         </div>
 
-        <textarea id="edContent" class="editor-textarea" rows="14" placeholder="{Intro}&#10;| [G] | [Em] | [C] [D] | [G] | x2&#10;&#10;{Verse 1}&#10;[G]Write lyrics first, then use 'Tap Chords' on mobile&#10;[C*]Single strum or [Dx]strum &amp; mute anytime"></textarea>
+        <textarea id="edContent" class="editor-textarea" rows="14" placeholder="{Intro}&#10;|: [G] | [Em] | [C] / [D] [Em] | [G] :|&#10;&#10;{Verse 1}&#10;[G]Write lyrics first, then use 'Tap Chords' on mobile&#10;[C*]Single strum or [Dx]strum &amp; mute anytime"></textarea>
 
         <!-- Tap-to-Place Chord Mode -->
         <div id="edTapEditor" class="tap-editor-wrap hidden">
@@ -318,6 +322,7 @@
             <input id="tapCustomChordInput" class="tap-custom-input" type="text" placeholder="Custom (F#m7)">
             <button type="button" id="btnUseCustomChord" class="btn btn-ghost btn-xs">Use</button>
             <button type="button" id="btnTapGranularity" class="btn btn-ghost btn-xs" title="Switch between Word and Syllable tapping">Word</button>
+            <button type="button" id="btnTapUndo" class="btn btn-ghost btn-xs" disabled title="Undo last chord tap">↶ Undo</button>
             <span class="tap-hint">Tap text to place chord • Tap chord pill to remove</span>
           </div>
           <div id="tapEditorLines" class="tap-lines"></div>
@@ -491,6 +496,7 @@
               <option value="1" selected>Quarter (1x)</option>
               <option value="2">Eighth (2x)</option>
               <option value="3">Triplet (3x)</option>
+              <option value="4">Sixteenth (4x)</option>
             </select>
           </label>
         </div>

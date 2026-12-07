@@ -5,7 +5,7 @@
 <h1 align="center">Delights Chords</h1>
 
 <p align="center">
-  Your offline-ready guitar songbook with lyrics, chords, bar progressions, tabs, visual strumming patterns, live transposition, hybrid hands-free auto-scroll, chord library, visual guitar tuner, and metronome.
+  Your offline-ready guitar songbook with lyrics, chords, universal bar progressions, tabs, visual strumming patterns, live transposition, hybrid hands-free auto-scroll, chord library, visual guitar tuner, and metronome.
 </p>
 
 <p align="center">
@@ -52,7 +52,7 @@ Use the bottom navigation bar to switch between the five main sections:
 * **My Songs:** Access your private songbook and tap **+ Song** to create a new sheet (guests are prompted to sign in when tapping **+ Song**).
 * **Chords:** Offline guitar chord library with root keys, categories, chords-in-key lookup, and instant search.
 * **Tuner:** Unified 3+3 guitar headstock chromatic tuner with target string lock and A4 calibration.
-* **Metronome:** Precision tempo click track with tap tempo and subdivisions.
+* **Metronome:** Precision tempo click track with tap tempo, 6/8 compound groove, and subdivisions.
 
 Inside **Library** and **My Songs**, you can search by title, artist, tags, or lyrics, filter by **★ Favorites** or tag chips, and sort by **Recent**, **Title A–Z**, or **Artist A–Z**.
 
@@ -65,7 +65,7 @@ Tap any song card to open the performance sheet:
 * **Performance Toolbar:** Clean 3-row control bar at the top of the sheet:
   * **Row 1 — Trans, Capo & Text:**
     * **Transpose:** Tap `−` or `+` (`-11` to `+11`), or tap the center number to reset to `0`.
-    * **Capo:** Choose a capo fret (`None` to `11`). When **Auto-transpose chord shapes for Capo** is enabled in **Settings ⚙**, the dropdown automatically previews the resulting chord shape key for each fret (e.g., `1 (A)`, `3 (G)`, `6 (E)`).
+    * **Capo:** Choose a capo fret (`None` to `11`). Songs store chord shapes written for their saved capo position. When **Auto-transpose chord shapes for Capo** is enabled in **Settings ⚙**, changing the capo fret automatically shifts the chord shapes relative to the song's base capo and previews the resulting shape key in the dropdown (e.g., `0 (A)`, `2 (G)`, `5 (E)`).
     * **Text:** Tap `−` or `+` (`12`–`28`), or tap the center number to reset to `17`.
   * **Row 2 — Full-Width Speed Bar:** Drag the full-width **Speed** slider (`1`–`100`) for smooth control, use `−` / `+` on either side for fine `±1` adjustments, or tap the speed number on the right to reset to the song's default speed.
   * **Row 3 — Chords, Strum, Reset & Save:** Toggle **Chords** or **Strum** on the left. Whenever you modify transpose, capo, or scroll speed, **Reset** and **Save** appear on the right to restore song defaults or store your personal preferences across devices.
@@ -77,7 +77,7 @@ Tap any song card to open the performance sheet:
 * **Hybrid Auto-Scroll:** Choose your scroll mode from the floating bottom dock:
   * **Auto:** Smooth auto-scroll controlled by **Speed**. Tap **▶ Scroll** (or **double-tap** anywhere on the lyrics) to start or pause.
   * **Mic Sound:** Listens to your guitar via microphone—scrolls smoothly while you play and automatically pauses when you stop.
-  * **Mic Chord:** Follows each chord in order with smart catch-up lookahead and **repeat-aware bar tracking**—repeated bar lines (such as `×2` or `×4`) loop through the required passes (e.g., `1/2`, `2/2`) before advancing. While Mic Chord is active, **tap any chord or lyric line** to sync immediately to that exact position (tapping the active chord on a repeated bar cycles to the next pass).
+  * **Mic Chord:** Follows each chord in order with smart catch-up lookahead, automatic pitch compensation for your Capo fret and alternate tunings (`Eb` / `D`), and **repeat-aware bar tracking**—universal repeat barlines (`|: ... :|`) automatically loop 2 passes (or `3x`/`4x` when specified) before advancing. While Mic Chord is active, **tap any chord or lyric line** to sync immediately to that exact position (tapping the active chord on a repeated bar cycles to the next pass).
   * Manually scrolling with your finger or mouse wheel temporarily yields auto-scroll so you can reposition anytime. Tap **↑** to return to the top. The screen stays awake automatically while scrolling, and switching apps or locking your screen automatically pauses active microphone listening, auto-scroll, and the metronome for privacy and battery safety.
 
 ---
@@ -87,7 +87,7 @@ Tap any song card to open the performance sheet:
 Open the **Chords** tab in the bottom bar to explore guitar chords offline:
 
 * **Root Key Grid:** Tap any of the 12 root notes (`C` through `B`) to browse shapes for that root.
-* **Category Filters:** Switch between **Common** (Major, minor, 7, maj7, m7, sus2, sus4, add9, 5, 6, dim, aug), **In Key** (diatonic chords for the selected Major or Minor key), **Extended** (9ths, 11ths, 13ths, altered chords), **Slash** (alternate bass inversions), and **All**.
+* **Category Filters:** Switch between **Common** (Major, minor, 7, maj7, m7, sus2, sus4, add9, 5, 6, dim, aug), **In Key** (complete diatonic chords for the selected Major or Minor key, including `dim` and dominant `V7`), **Extended** (9ths, 11ths, 13ths, altered chords), **Slash** (alternate bass inversions), and **All**.
 * **Instant Search:** Type any chord name (e.g., `F#m7`, `Dsus4`, `C/G`, `Db`) to search across all 12 keys immediately.
 * **Voicings & Fingerings:** Each card shows the available shape count—tap any chord card to open the full diagram modal with finger numbers and cycle through every voicing.
 
@@ -110,7 +110,7 @@ Open the **Metronome** tab in the bottom bar to practice in time:
 
 * **Tempo Control:** Adjust from `30` to `240` BPM using the slider, `−5` / `−` / `+` / `+5` buttons, or quick preset chips (`60`, `80`, `100`, `120`, `140`).
 * **Tap Tempo:** Tap **Tap Tempo** repeatedly along with a song to calculate its BPM automatically.
-* **Time Signatures & Subdivisions:** Pick `4/4`, `3/4`, `6/8`, `2/4`, or `1/4`, add **Eighth (2x)** or **Triplet (3x)** subdivisions, toggle **Accent Beat 1**, and adjust the volume slider. The metronome pauses automatically if you switch apps or lock your screen.
+* **Time Signatures & Subdivisions:** Pick `4/4`, `3/4`, `6/8` (with compound-duple secondary accent on Beat 4 when **Accent Beat 1** is enabled), `2/4`, or `1/4`, add **Eighth (2x)**, **Triplet (3x)**, or **Sixteenth (4x)** subdivisions, toggle **Accent Beat 1**, and adjust the volume slider. The metronome pauses automatically if you switch apps or lock your screen.
 
 ---
 
@@ -118,43 +118,51 @@ Open the **Metronome** tab in the bottom bar to practice in time:
 
 Open the **My Songs** tab and tap **+ Song** (or open a song and choose **Edit Song** from the **`⋮`** menu) to open the editor.
 
-1. **Song Details:** Fill in the **Song Title** (required), Artist, Key (Major or Minor, including flat keys), Capo, BPM, Tuning (dropdown presets), Tags (comma-separated), and Personal Notes.
+1. **Song Details:** Fill in the **Song Title** (required), Artist, Key (Major or Minor, including flat keys, `D#m`, and `G#m`), Capo, BPM, Tuning (dropdown presets), Tags (comma-separated), and Personal Notes.
 2. **Tap-to-Build Visual Strumming Editor:**
-   * Choose a **Beat Grid** (`Auto`, `8th (1 & 2 &)`, `16th (1 e & a)`, `3/4`, or `6/8`). Switching between `8th` and `16th` automatically remaps your existing strokes so beat timing stays aligned.
+   * Choose a **Beat Grid** (`Auto`, `8th (1 & 2 &)`, `16th (1 e & a)`, `3/4`, or `6/8`). Switching between `8th` and `16th` automatically remaps your existing strokes and preserves manual `|` bar dividers so beat timing stays aligned.
    * **Tap any beat slot** directly in the **Full Bar** or optional **Half Bar** visual grid to cycle through `· (Rest) → ↓ (Down) → ↑ (Up) → ✕ (Mute)`—no manual dash counting required.
    * Apply quick presets (`8th Folk`, `8th Pop`, `16th Pop`), use the separate **Clear** button on either the Full Bar or Half Bar row, or type patterns directly into the text inputs (both stay synced automatically).
-3. **Quick Insert Chips:** Tap any chord chip above the editor to insert `[Chord]`, tap **`* ↓`** (single strum), **`x ↓✕`** (strum & mute), or **`N.C.`** (no chord), tap **`| Bar`** or **`/ Beat`** to build bar dividers, or tap `{Intro}`, `{Verse}`, `{Chorus}`, `{Bridge}`, or `{Solo}` for section headings.
-4. **Bars & Strumming Articulations (Anywhere in the Song):**
-   * **Chord-only Bar Progressions (`{Intro}`, `{Solo}`, breaks):** `| [G] | [Em] | [C] [D] | [G] | x2` (1 chord per bar = Full Bar, 2 chords in 1 bar = Half Bar shown with `·`, `%` repeats the previous bar, `/` marks beats).
+3. **Permanent Sheet Transpose (`Key −` / `Key +`):** Use **`Key −`** or **`Key +`** in the editor toolbar to permanently transpose the song's Key and every `[Chord]` in the sheet by a half-step (leaving guitar tabs and `[N.C.]` untouched).
+4. **Quick Insert Chips:** Tap any chord chip above the editor to insert `[Chord]`, tap **`* ↓`** (single strum), **`x ↓✕`** (strum & mute), or **`N.C.`** (no chord), tap **`| Bar`**, **`/ Beat`**, **`|: :|`**, or **`||`** to build universal bar charts, or tap `{Intro}`, `{Verse}`, `{Chorus}`, `{Bridge}`, or `{Solo}` for section headings.
+5. **Universal Bars, ChordPro Directives & Strumming Articulations:**
+   * **Chord-only Bar Progressions (`{Intro}`, `{Solo}`, breaks):**
+     * **Full Bar (4 beats):** `| [G] | [Em] |`
+     * **Half Bar (2+2 beats):** `| [C] [D] |` (shown with `·`)
+     * **Quarter & Mixed Bars (beat holds):** Use `/` (or `.`) as a 1-beat hold—e.g. `| [G] / [Em] [D] |` (`2+1+1`), `| [G] [Em] [C] [D] |` (`1+1+1+1`), `| [G] / / [D] |` (`3+1`). Four-beat bars display a subtle dashed midpoint divider between Beats 1–2 and Beats 3–4.
+     * **Repeat & Double Barlines:** Wrap repeated sections in `|: [G] | [Em] :|` (automatically repeats 2x; add `3x` or `4x` at the end for 3+ passes) and end sections with a double barline `||`. Use `%` to repeat the previous bar.
    * **Inline Bars with Lyrics (`{Verse}`, `{Chorus}`):** Add `|` directly inside lyric lines (e.g., `| [G]Line one | [C]Line [D]two |`) to display crisp vertical bar dividers aligned with the lyrics.
+   * **Standard ChordPro Directives:** Supports `{soc}`/`{eoc}` (and `{soc: Chorus 2}`), `{sov}`/`{eov}`, `{sob}`/`{eob}`, `{soi}`/`{eoi}`, and `{c: ...}` / `{ci: ...}` alongside shorthand `{Section}` tags.
    * **Single Strum & Mute:** Use `[G*]` for a single down-strum / let ring (`G↓`), `[Gx]` or `[G!]` for strum & mute (`G↓✕`), and `[N.C.]` for a stop / no chord. All symbols stay intact when transposing.
-5. **Tap Chords Mode (Mobile-Friendly):**
+6. **Tap Chords Mode (Mobile-Friendly):**
    * Type or paste plain lyrics in **Text Edit**, then tap **Tap Chords**.
-   * Select a chord chip (optionally toggle `* ↓` or `x ↓✕`, select `N.C.`, or enter a custom chord like `F#m7` and tap **Use**).
+   * Select a chord chip (optionally toggle `* ↓` or `x ↓✕`, select `N.C.`, or enter a custom chord like `F#m7` and tap **Use**)—switching chords keeps your scroll position intact.
    * Toggle **Word** or **Syllable** mode (useful for placing chords precisely on English or Burmese syllables).
-   * Tap any word or syllable to place the selected chord, tap a chord pill (`✕`) to remove it, or tap `+ [Chord]` at the end of a line.
-6. **Visual Guitar Tab Builder:**
+   * Tap any word or syllable to place the selected chord, tap a chord pill (`✕`) to remove it, tap **`↶ Undo`** to revert mistakes, or tap `+ [Chord]` at the end of a line.
+7. **Visual Guitar Tab Builder:**
    * Tap **Tab Builder** to open the 6-string grid (`e B G D A E`).
    * Tap a grid cell, then tap a fret (`0`–`22`, `x`) or technique (`h`, `p`, `/`, `\`, `b`, `~`).
    * Turn **Stack: On** to enter multiple strings on the same beat column for chord voicings without advancing the cursor.
    * Use **−4 Steps** / **+4 Steps** to adjust tab length, then tap **Insert Tab**.
-7. **Paste & Convert:**
+8. **Paste & Convert:**
    * Tap **Paste**, paste traditional chords-above-lyrics text, and tap **Convert & Insert** to turn it into inline `[Chord]` format automatically (guitar tabs stay untouched).
-8. **Preview & Save:** Tap **Preview** to check the rendered sheet before tapping **Save Song**.
+9. **Preview & Save:** Tap **Preview** to check the rendered sheet before tapping **Save Song**.
 
 ### Formatting Quick Reference
 
 | What You Type | How It Displays |
 | :--- | :--- |
 | `[G]Amazing [C]grace how [G]sweet` | Chords aligned directly above the lyrics |
-| `\| [G] \| [Em] \| [C] [D] \| [G] \| x2` | Bar progression (Full Bar, Half Bar with `·` & repeat badge) |
+| `\|: [G] \| [Em] \| [C] [D] \| [G] :\|` | Universal repeat barlines (repeats 2x automatically; add `3x`/`4x` for 3+ passes) |
+| `\| [G] / [Em] [D] \|\|` *(or `.`)* | Mixed/quarter bar with beat hold `/` (`2+1+1`), midpoint divider, and double barline `\|\|` |
+| `\| [G] [Em] [C] [D] \|` | 4-beat quarter bar (`1+1+1+1`) grouped into Beats 1–2 and 3–4 |
 | `\| [G]Lyrics \| [C]half [D]bar \|` | Lyric line with vertical inline bar dividers |
-| `\| [G] \| % \|` or `\| [C] / \|` | Repeat previous bar (`%`) or beat slash (`/`) |
+| `\| [G] \| % \|` | Repeat previous bar (`%`) |
 | `[G*]` | Single strum / let ring (`G↓`) |
 | `[Gx]` or `[G!]` | Strum & mute / stop (`G↓✕`) |
 | `[N.C.]` | No Chord / stop badge (`N.C.`) |
-| `{Intro}`, `{Verse 1}`, `{Chorus}`, `{Solo}` | Section heading badge |
-| `{c: Fingerpick softly}` | Italic performance note |
+| `{Intro}`, `{Verse 1}`, `{soc}`, `{sov}`, `{sob}` | Section heading badge (shorthand & standard ChordPro directives) |
+| `{c: Fingerpick softly}` / `{ci: ...}` | Italic performance note |
 | `{sot}` ... `{eot}` | Monospace guitar tablature block |
 | `e\|--0--2--3--\|` | Auto-detected guitar tab line |
 
