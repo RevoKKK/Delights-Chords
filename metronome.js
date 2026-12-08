@@ -13,6 +13,7 @@ const dom = {
   timeSig: null,
   subdiv: null,
   accentToggle: null,
+  accentLabel: null,
   volumeSlider: null,
   toggleBtn: null,
   tapBtn: null
@@ -49,6 +50,7 @@ function cacheDomRefs() {
   dom.timeSig = $('metroTimeSig');
   dom.subdiv = $('metroSubdiv');
   dom.accentToggle = $('metroAccentToggle');
+  dom.accentLabel = $('metroAccentLabel');
   dom.volumeSlider = $('metroVolumeSlider');
   dom.toggleBtn = $('btnMetroToggle');
   dom.tapBtn = $('btnMetroTap');
@@ -56,6 +58,15 @@ function cacheDomRefs() {
 
 function clampBpm(val) {
   return Math.max(30, Math.min(240, Math.round(Number(val) || 100)));
+}
+
+function parseBeatsPerBar(timeSig) {
+  if (typeof timeSig === 'string' && timeSig.includes('/')) {
+    const num = Number(timeSig.split('/')[0]);
+    if ([1, 2, 3, 4, 6].includes(num)) return num;
+  }
+  const num = Number(timeSig);
+  return [1, 2, 3, 4, 6].includes(num) ? num : 4;
 }
 
 function getTempoLabel(bpm) {
@@ -107,6 +118,13 @@ function saveMetroPrefs() {
       volume: metroState.volume
     }));
   } catch {}
+}
+
+function updateAccentLabelUI() {
+  if (!dom.accentLabel) return;
+  dom.accentLabel.textContent = metroState.beatsPerBar === 6
+    ? 'Accent Beats 1 & 4'
+    : 'Accent Beat 1';
 }
 
 function renderBeatDots() {
@@ -167,6 +185,7 @@ function syncControlsUI() {
   if (dom.subdiv) dom.subdiv.value = String(metroState.subdiv);
   if (dom.accentToggle) dom.accentToggle.checked = metroState.accentFirst;
   if (dom.volumeSlider) dom.volumeSlider.value = String(Math.round(metroState.volume * 100));
+  updateAccentLabelUI();
   renderBeatDots();
   updateToggleUI();
 }
@@ -267,6 +286,16 @@ export function getMetronomeBpm() {
 export function setMetronomeBpm(bpm) {
   metroState.bpm = clampBpm(bpm);
   syncBpmUI();
+  saveMetroPrefs();
+  notifyStateChange();
+}
+
+export function setMetronomeTimeSig(timeSig) {
+  metroState.beatsPerBar = parseBeatsPerBar(timeSig);
+  metroState.currentStep = 0;
+  if (dom.timeSig) dom.timeSig.value = String(metroState.beatsPerBar);
+  updateAccentLabelUI();
+  renderBeatDots();
   saveMetroPrefs();
   notifyStateChange();
 }
@@ -386,11 +415,7 @@ export function initMetronome({ onWakeLockChange, onStateChange, onBeat } = {}) 
 
   dom.timeSig?.addEventListener('change', e => {
     e.currentTarget.blur();
-    metroState.beatsPerBar = Number(e.target.value) || 4;
-    metroState.currentStep = 0;
-    renderBeatDots();
-    saveMetroPrefs();
-    notifyStateChange();
+    setMetronomeTimeSig(e.target.value);
   });
 
   dom.subdiv?.addEventListener('change', e => {

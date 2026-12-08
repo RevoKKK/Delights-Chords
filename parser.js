@@ -16,8 +16,8 @@ const NOTE_INDEX = {
   'B': 11, 'Cb': 11
 };
 
-const FLAT_MAJOR_KEYS = new Set(['F', 'Bb', 'Eb', 'Ab', 'Db', 'Gb', 'Cb']);
-// Universal circle-of-fifths preference: G#m (5#) is preferred over Abm (7b)
+// Prefer F# over Gb (avoids mixed flats + natural B) and G#m over Abm
+const FLAT_MAJOR_KEYS = new Set(['F', 'Bb', 'Eb', 'Ab', 'Db']);
 const FLAT_MINOR_KEYS = new Set(['Dm', 'Gm', 'Cm', 'Fm', 'Bbm', 'Ebm']);
 
 const CHORD_TOKEN_RE = /^([A-G][#b]?)(.*?)(?:\/([A-G][#b]?))?$/;
@@ -164,7 +164,10 @@ export function transposeSongContent(content, semitones = 0, useFlats = false) {
 
 export function getChordsForKey(key = 'G', options = {}) {
   const { includeDiminished = false } = options;
-  const parts = parseKeyParts(key) || { root: 'G', isMinor: false };
+  let cleanKey = String(key || 'G').trim();
+  if (cleanKey === 'Abm') cleanKey = 'G#m';
+
+  const parts = parseKeyParts(cleanKey) || { root: 'G', isMinor: false };
   const rootIdx = NOTE_INDEX[parts.root];
   if (rootIdx === undefined) {
     return includeDiminished
@@ -190,6 +193,45 @@ export function getChordsForKey(key = 'G', options = {}) {
     : [n(0), `${n(2)}m`, `${n(4)}m`, n(5), n(7), `${n(9)}m`, `${n(7)}7`];
 }
 
+export function classifyDirective(line) {
+  const trimmed = String(line || '').trim();
+  if (!trimmed || !/^\{[^{}]+\}$/.test(trimmed)) return null;
+
+  if (/^\{(?:sot|start_of_tab|tab)\}$/i.test(trimmed)) {
+    return { type: 'tab_start', label: 'Guitar Tab' };
+  }
+  if (/^\{(?:eot|end_of_tab|\/tab)\}$/i.test(trimmed)) {
+    return { type: 'tab_end', label: '' };
+  }
+
+  const commentMatch = trimmed.match(/^\{(?:c|ci|comment|comment_italic)\s*:\s*(.+?)\}$/i);
+  if (commentMatch) {
+    return { type: 'comment', label: commentMatch[1].trim() };
+  }
+
+  if (/^\{(?:eoc|end_of_chorus|eov|end_of_verse|eob|end_of_bridge|eoi|end_of_intro)\}$/i.test(trimmed)) {
+    return { type: 'section_end', label: '' };
+  }
+
+  const startMap = [
+    [/^\{(?:soc|start_of_chorus)(?:\s*:\s*(.+?))?\}$/i, 'Chorus'],
+    [/^\{(?:sov|start_of_verse)(?:\s*:\s*(.+?))?\}$/i, 'Verse'],
+    [/^\{(?:sob|start_of_bridge)(?:\s*:\s*(.+?))?\}$/i, 'Bridge'],
+    [/^\{(?:soi|start_of_intro)(?:\s*:\s*(.+?))?\}$/i, 'Intro']
+  ];
+  for (const [re, fallback] of startMap) {
+    const m = trimmed.match(re);
+    if (m) return { type: 'section', label: (m[1] || fallback).trim() };
+  }
+
+  const genericMatch = trimmed.match(/^\{([^{}:]+)\}$/);
+  if (genericMatch) {
+    return { type: 'section', label: genericMatch[1].trim() };
+  }
+
+  return { type: 'other', label: trimmed };
+}
+
 export function isTabLine(line) {
   const trimmed = String(line || '').trim();
   if (!trimmed || trimmed.includes('[')) return false;
@@ -205,7 +247,6 @@ export function isBarProgressionLine(line) {
   if (!trimmed || !trimmed.includes('|') || !trimmed.includes('[')) return false;
   if (isTabLine(trimmed)) return false;
 
-  // Require at least one valid chord (or N.C.) inside [...] so non-chord brackets never false-trigger
   let hasValidChordToken = false;
   const tokenRe = /\[([^\]]+)\]/g;
   let m;
@@ -338,7 +379,6 @@ function renderBarProgressionLineHtml(line, semitones, useFlats, chordsSet) {
       innerHtml = `${tokens[0].html}<span class="bar-half-dot" aria-hidden="true">·</span>${tokens[1].html}`;
       barClass = 'half-bar';
     } else if (tokens.length === 4) {
-      // Universal 4-beat measure: group Beats 1-2 and Beats 3-4 with a subtle dashed midpoint divider
       innerHtml = `${tokens[0].html}${tokens[1].html}<span class="bar-mid-sep" aria-hidden="true"></span>${tokens[2].html}${tokens[3].html}`;
       barClass = 'quarter-bar';
     } else {
@@ -384,7 +424,7 @@ function renderBarProgressionLineHtml(line, semitones, useFlats, chordsSet) {
 
 function parseLyricChordLine(line) {
   const items = [];
-  const re = /\[([^\]]+)\]|(\|)/g;
+  const re = /\[([^\]]+)\]|(:\|:|\|:|:\||\|\||\|)/g;
   let lastIdx = 0;
   let match;
 
@@ -405,8 +445,8 @@ function parseLyricChordLine(line) {
 
     if (match[1] !== undefined) {
       items.push({ type: 'segment', chord: match[1].trim(), text: '' });
-    } else if (match[2] === '|') {
-      items.push({ type: 'bar' });
+    } else if (match[2] !== undefined) {
+      items.push({ type: 'bar', delim: match[2] });
     }
     lastIdx = re.lastIndex;
   }
@@ -438,21 +478,20 @@ function parseLyricChordLine(line) {
   return cleaned;
 }
 
-function parseSectionDirective(trimmed) {
-  const endRe = /^\{(?:eoc|end_of_chorus|eov|end_of_verse|eob|end_of_bridge|eoi|end_of_intro)\}$/i;
-  if (endRe.test(trimmed)) return { type: 'end' };
-
-  const startMap = [
-    [/^\{(?:soc|start_of_chorus)(?:\s*:\s*(.+?))?\}$/i, 'Chorus'],
-    [/^\{(?:sov|start_of_verse)(?:\s*:\s*(.+?))?\}$/i, 'Verse'],
-    [/^\{(?:sob|start_of_bridge)(?:\s*:\s*(.+?))?\}$/i, 'Bridge'],
-    [/^\{(?:soi|start_of_intro)(?:\s*:\s*(.+?))?\}$/i, 'Intro']
-  ];
-  for (const [re, fallback] of startMap) {
-    const m = trimmed.match(re);
-    if (m) return { type: 'section', label: (m[1] || fallback).trim() };
+function renderInlineBarHtml(delim = '|') {
+  if (delim === '||') {
+    return '<span class="inline-bar-sep inline-bar-double" aria-hidden="true"></span>';
   }
-  return null;
+  if (delim === '|:') {
+    return '<span class="inline-bar-sep inline-bar-rep-start" aria-hidden="true"><span class="bar-rep-dots left"></span></span>';
+  }
+  if (delim === ':|') {
+    return '<span class="inline-bar-sep inline-bar-rep-end" aria-hidden="true"><span class="bar-rep-dots right"></span></span>';
+  }
+  if (delim === ':|:') {
+    return '<span class="inline-bar-sep inline-bar-rep-end" aria-hidden="true"><span class="bar-rep-dots right"></span></span><span class="inline-bar-sep inline-bar-rep-start" aria-hidden="true"><span class="bar-rep-dots left"></span></span>';
+  }
+  return '<span class="inline-bar-sep" aria-hidden="true"></span>';
 }
 
 export function renderSongHtml(content, semitones = 0, useFlats = false) {
@@ -473,8 +512,10 @@ export function renderSongHtml(content, semitones = 0, useFlats = false) {
     const line = rawLines[i];
     const trimmed = line.trim();
 
+    const directive = classifyDirective(trimmed);
+
     if (inTabBlock) {
-      if (/^\{(?:eot|end_of_tab|\/tab)\}$/i.test(trimmed)) {
+      if (directive?.type === 'tab_end') {
         inTabBlock = false;
         flushTabBuffer();
       } else {
@@ -483,7 +524,7 @@ export function renderSongHtml(content, semitones = 0, useFlats = false) {
       continue;
     }
 
-    if (/^\{(?:sot|start_of_tab|tab)\}$/i.test(trimmed)) {
+    if (directive?.type === 'tab_start') {
       flushTabBuffer();
       inTabBlock = true;
       continue;
@@ -501,23 +542,12 @@ export function renderSongHtml(content, semitones = 0, useFlats = false) {
       continue;
     }
 
-    const commentMatch = trimmed.match(/^\{(?:c|ci|comment|comment_italic)\s*:\s*(.+?)\}$/i);
-    if (commentMatch) {
-      out.push(`<div class="comment-line">${escapeHtml(commentMatch[1].trim())}</div>`);
-      continue;
-    }
-
-    const stdDir = parseSectionDirective(trimmed);
-    if (stdDir) {
-      if (stdDir.type === 'section') {
-        out.push(`<div class="section-heading">${escapeHtml(stdDir.label)}</div>`);
+    if (directive) {
+      if (directive.type === 'comment') {
+        out.push(`<div class="comment-line">${escapeHtml(directive.label)}</div>`);
+      } else if (directive.type === 'section') {
+        out.push(`<div class="section-heading">${escapeHtml(directive.label)}</div>`);
       }
-      continue;
-    }
-
-    const sectionMatch = trimmed.match(/^\{([^{}:]+)\}$/);
-    if (sectionMatch) {
-      out.push(`<div class="section-heading">${escapeHtml(sectionMatch[1].trim())}</div>`);
       continue;
     }
 
@@ -543,14 +573,14 @@ export function renderSongHtml(content, semitones = 0, useFlats = false) {
       continue;
     }
 
-    if (!hasChords) {
+    if (!hasChords && !hasBars) {
       out.push(`<div class="song-line"><span class="lyric-text">${escapeHtml(line)}</span></div>`);
       continue;
     }
 
     const lineHtml = items.map(it => {
       if (it.type === 'bar') {
-        return '<span class="inline-bar-sep" aria-hidden="true"></span>';
+        return renderInlineBarHtml(it.delim);
       }
       const chordHtml = it.chord
         ? renderChordLabelHtml(it.chord, semitones, useFlats, chordsSet)
@@ -571,8 +601,15 @@ export function renderSongHtml(content, semitones = 0, useFlats = false) {
 }
 
 // ============================================================
-// VISUAL STRUMMING PATTERN PARSER, RENDERER & TAP-TO-BUILD
+// VISUAL STRUMMING PATTERN PARSER, RENDERER & PRACTICE HELPERS
 // ============================================================
+export function resolveStrumGrid(grid = 'auto', timeSig = '4/4') {
+  if (grid && grid !== 'auto') return grid;
+  if (timeSig === '3/4') return '3/4';
+  if (timeSig === '6/8') return '6/8';
+  return 'auto';
+}
+
 function normalizeStrumRaw(patternStr) {
   return String(patternStr || '')
     .trim()
@@ -634,20 +671,23 @@ function parseStrumTokens(patternStr) {
   return { note: '', steps, hasManualBar };
 }
 
-export function getStrumSlotCount(grid = 'auto', isHalfBar = false) {
-  if (grid === '16th') return isHalfBar ? 8 : 16;
-  if (grid === '3/4' || grid === '6/8') return isHalfBar ? 3 : 6;
+export function getStrumSlotCount(grid = 'auto', isHalfBar = false, timeSig = '4/4') {
+  const resolved = resolveStrumGrid(grid, timeSig);
+  if (resolved === '16th') return isHalfBar ? 8 : 16;
+  if (resolved === '3/4' || resolved === '6/8') return isHalfBar ? 3 : 6;
+  if (resolved === 'auto' && timeSig === '2/4') return isHalfBar ? 2 : 4;
   return isHalfBar ? 4 : 8;
 }
 
-export function parseStrumSteps(patternStr, grid = 'auto', isHalfBar = false) {
+export function parseStrumSteps(patternStr, grid = 'auto', isHalfBar = false, timeSig = '4/4') {
+  const resolved = resolveStrumGrid(grid, timeSig);
   const parsed = parseStrumTokens(patternStr);
   if (parsed.note) return null;
 
-  let targetLen = getStrumSlotCount(grid, isHalfBar);
-  if (grid === 'auto') {
+  let targetLen = getStrumSlotCount(resolved, isHalfBar, timeSig);
+  if (resolved === 'auto') {
     if (parsed.steps.length > targetLen) {
-      targetLen = isHalfBar ? 8 : 16;
+      targetLen = isHalfBar ? 8 : (timeSig === '2/4' ? 8 : 16);
     }
     targetLen = Math.max(targetLen, parsed.steps.length);
   }
@@ -660,12 +700,13 @@ export function parseStrumSteps(patternStr, grid = 'auto', isHalfBar = false) {
   return codes;
 }
 
-export function serializeStrumSteps(codes, grid = 'auto', barStarts = null) {
+export function serializeStrumSteps(codes, grid = 'auto', barStarts = null, timeSig = '4/4') {
   if (!Array.isArray(codes) || !codes.length) return '';
   if (!codes.some(c => c === 'D' || c === 'U' || c === 'X')) return '';
 
-  const effective16th = grid === '16th' || (grid === 'auto' && codes.length >= 13);
-  const groupSize = effective16th ? 4 : (grid === '6/8' ? 3 : 2);
+  const resolved = resolveStrumGrid(grid, timeSig);
+  const effective16th = resolved === '16th' || (resolved === 'auto' && codes.length >= 13);
+  const groupSize = effective16th ? 4 : (resolved === '6/8' ? 3 : 2);
   const barSet = barStarts instanceof Set ? barStarts : new Set();
 
   let out = '';
@@ -679,12 +720,11 @@ export function serializeStrumSteps(codes, grid = 'auto', barStarts = null) {
   return out;
 }
 
-// Cycle a tapped strumming slot while preserving any manual '|' bar dividers
-export function cycleStrumSlot(patternStr, slotIdx, grid = 'auto', isHalfBar = false) {
+export function cycleStrumSlot(patternStr, slotIdx, grid = 'auto', isHalfBar = false, timeSig = '4/4') {
   const parsed = parseStrumTokens(patternStr);
   if (parsed.note) return null;
 
-  const codes = parseStrumSteps(patternStr, grid, isHalfBar);
+  const codes = parseStrumSteps(patternStr, grid, isHalfBar, timeSig);
   if (!codes || slotIdx < 0 || slotIdx >= codes.length) return null;
 
   const barStarts = new Set();
@@ -694,11 +734,10 @@ export function cycleStrumSlot(patternStr, slotIdx, grid = 'auto', isHalfBar = f
 
   const nextStroke = { '-': 'D', 'D': 'U', 'U': 'X', 'X': '-' };
   codes[slotIdx] = nextStroke[codes[slotIdx]] || 'D';
-  return serializeStrumSteps(codes, grid, barStarts);
+  return serializeStrumSteps(codes, grid, barStarts, timeSig);
 }
 
-// Cleanly remap beat slots & manual bar dividers when switching Beat Grid in Editor (e.g. 8th <-> 16th)
-export function remapStrumSteps(patternStr, fromGrid = 'auto', toGrid = 'auto', isHalfBar = false) {
+export function remapStrumSteps(patternStr, fromGrid = 'auto', toGrid = 'auto', isHalfBar = false, timeSig = '4/4') {
   const raw = String(patternStr || '').trim();
   if (!raw) return '';
 
@@ -711,13 +750,14 @@ export function remapStrumSteps(patternStr, fromGrid = 'auto', toGrid = 'auto', 
     if (s.barStart && i > 0) oldBars.add(i);
   });
 
+  const resolvedTo = resolveStrumGrid(toGrid, timeSig);
   const oldLen = oldCodes.length;
-  const targetLen = toGrid === 'auto'
-    ? (oldLen > (isHalfBar ? 4 : 8) ? (isHalfBar ? 8 : 16) : (isHalfBar ? 4 : 8))
-    : getStrumSlotCount(toGrid, isHalfBar);
+  const targetLen = resolvedTo === 'auto'
+    ? (oldLen > (isHalfBar ? 4 : 8) ? (isHalfBar ? 8 : 16) : getStrumSlotCount('auto', isHalfBar, timeSig))
+    : getStrumSlotCount(resolvedTo, isHalfBar, timeSig);
 
   if (oldLen === targetLen) {
-    return serializeStrumSteps(oldCodes, toGrid, oldBars);
+    return serializeStrumSteps(oldCodes, resolvedTo, oldBars, timeSig);
   }
 
   const nextCodes = Array(targetLen).fill('-');
@@ -728,7 +768,7 @@ export function remapStrumSteps(patternStr, fromGrid = 'auto', toGrid = 'auto', 
       nextCodes[i * 2] = oldCodes[i];
       if (oldBars.has(i)) nextBars.add(i * 2);
     }
-    return serializeStrumSteps(nextCodes, toGrid, nextBars);
+    return serializeStrumSteps(nextCodes, resolvedTo, nextBars, timeSig);
   }
 
   if (oldLen === targetLen * 2) {
@@ -738,7 +778,7 @@ export function remapStrumSteps(patternStr, fromGrid = 'auto', toGrid = 'auto', 
       nextCodes[i] = a !== '-' ? a : b;
       if (oldBars.has(i * 2) || oldBars.has(i * 2 + 1)) nextBars.add(i);
     }
-    return serializeStrumSteps(nextCodes, toGrid, nextBars);
+    return serializeStrumSteps(nextCodes, resolvedTo, nextBars, timeSig);
   }
 
   const copyLen = Math.min(oldLen, targetLen);
@@ -746,29 +786,35 @@ export function remapStrumSteps(patternStr, fromGrid = 'auto', toGrid = 'auto', 
     nextCodes[i] = oldCodes[i];
     if (oldBars.has(i)) nextBars.add(i);
   }
-  return serializeStrumSteps(nextCodes, toGrid, nextBars);
+  return serializeStrumSteps(nextCodes, resolvedTo, nextBars, timeSig);
 }
 
-function getStrumBeatLabels(count, grid = 'auto', isHalfBar = false) {
+function getStrumBeatLabels(count, grid = 'auto', isHalfBar = false, timeSig = '4/4') {
+  const resolved = resolveStrumGrid(grid, timeSig);
   const cycle = (pattern, n) => Array.from({ length: n }, (_, i) => pattern[i % pattern.length]);
 
-  if (grid === '16th') {
+  if (resolved === '16th') {
     const seq = isHalfBar
       ? ['1', 'e', '&', 'a', '2', 'e', '&', 'a']
       : ['1', 'e', '&', 'a', '2', 'e', '&', 'a', '3', 'e', '&', 'a', '4', 'e', '&', 'a'];
     return cycle(seq, count);
   }
-  if (grid === '8th') {
+  if (resolved === '8th') {
     const seq = isHalfBar
       ? ['1', '&', '2', '&']
       : ['1', '&', '2', '&', '3', '&', '4', '&'];
     return cycle(seq, count);
   }
-  if (grid === '3/4') {
+  if (resolved === '3/4') {
     return cycle(['1', '&', '2', '&', '3', '&'], count);
   }
-  if (grid === '6/8') {
+  if (resolved === '6/8') {
     return cycle(['1', '2', '3', '4', '5', '6'], count);
+  }
+
+  if (timeSig === '2/4' && !isHalfBar) {
+    if (count === 4) return ['1', '&', '2', '&'];
+    if (count === 8) return ['1', 'e', '&', 'a', '2', 'e', '&', 'a'];
   }
 
   if (isHalfBar) {
@@ -791,6 +837,7 @@ function getStrumBeatLabels(count, grid = 'auto', isHalfBar = false) {
 
 function buildStrumTimelineHtml(steps, {
   grid = 'auto',
+  timeSig = '4/4',
   isHalfBar = false,
   hasManualBar = false,
   interactive = false,
@@ -801,19 +848,20 @@ function buildStrumTimelineHtml(steps, {
   const count = steps.length;
   if (!count) return '';
 
-  const effectiveGrid = grid === 'auto' && ((isHalfBar && count > 4 && count <= 8) || (!isHalfBar && count >= 13 && count <= 16))
+  const resolved = resolveStrumGrid(grid, timeSig);
+  const effectiveGrid = resolved === 'auto' && ((isHalfBar && count > 4 && count <= 8) || (!isHalfBar && count >= 13 && count <= 16))
     ? '16th'
-    : grid;
+    : resolved;
   const is16th = effectiveGrid === '16th';
-  const labels = getStrumBeatLabels(count, grid, isHalfBar);
+  const labels = getStrumBeatLabels(count, resolved, isHalfBar, timeSig);
 
   let halfBarSplitIdx = -1;
-  if (!isHalfBar && !hasManualBar && grid !== '3/4' && grid !== '6/8') {
+  if (!isHalfBar && !hasManualBar && resolved !== '3/4' && resolved !== '6/8') {
     if (is16th && count === 16) halfBarSplitIdx = 8;
     else if (!is16th && count === 8) halfBarSplitIdx = 4;
   }
 
-  const beatGroupSize = is16th ? 4 : (grid === '6/8' ? 3 : 2);
+  const beatGroupSize = is16th ? 4 : (resolved === '6/8' ? 3 : 2);
 
   const cellsHtml = steps.map((step, idx) => {
     const label = labels[idx] || '';
@@ -837,11 +885,11 @@ function buildStrumTimelineHtml(steps, {
 
     if (interactive) {
       classes.push('is-interactive');
-      return `<button type="button" class="${classes.join(' ')}" data-strum-slot="${idx}" data-strum-target="${target}" title="Tap beat ${label || idx + 1} to cycle stroke">${inner}</button>`;
+      return `<button type="button" class="${classes.join(' ')}" data-strum-idx="${idx}" data-strum-slot="${idx}" data-strum-target="${target}" title="Tap beat ${label || idx + 1} to cycle stroke">${inner}</button>`;
     }
 
     const titles = { down: 'Down strum', up: 'Up strum', mute: 'Mute / Chuck', rest: 'Rest / Hold' };
-    return `<span class="${classes.join(' ')}" title="${titles[step.type] || ''}">${inner}</span>`;
+    return `<span class="${classes.join(' ')}" data-strum-idx="${idx}" title="${titles[step.type] || ''}">${inner}</span>`;
   }).join('');
 
   const timelineClasses = ['strum-timeline'];
@@ -853,7 +901,7 @@ function buildStrumTimelineHtml(steps, {
 }
 
 export function renderStrummingHtml(patternStr, grid = 'auto', options = {}) {
-  const { isHalfBar = false, widthPct = 100 } = options;
+  const { isHalfBar = false, widthPct = 100, timeSig = '4/4' } = options;
   const parsed = parseStrumTokens(patternStr);
   if (parsed.note) {
     return `<div class="strum-note-wrap"><span class="strum-text-note">${escapeHtml(parsed.note)}</span></div>`;
@@ -862,6 +910,7 @@ export function renderStrummingHtml(patternStr, grid = 'auto', options = {}) {
 
   return buildStrumTimelineHtml(parsed.steps, {
     grid,
+    timeSig,
     isHalfBar,
     hasManualBar: parsed.hasManualBar,
     interactive: false,
@@ -870,7 +919,7 @@ export function renderStrummingHtml(patternStr, grid = 'auto', options = {}) {
   });
 }
 
-export function renderStrummingStripHtml(mainPattern, halfPattern = '', grid = 'auto') {
+export function renderStrummingStripHtml(mainPattern, halfPattern = '', grid = 'auto', timeSig = '4/4') {
   const main = String(mainPattern || '').trim();
   const half = String(halfPattern || '').trim();
   if (!main && !half) return '';
@@ -888,15 +937,15 @@ export function renderStrummingStripHtml(mainPattern, halfPattern = '', grid = '
   const sections = [];
   if (main) {
     const caption = half ? '<div class="strum-block-label">Full Bar</div>' : '';
-    sections.push(`<div class="strum-block">${caption}${renderStrummingHtml(main, grid, { isHalfBar: false, widthPct: 100 })}</div>`);
+    sections.push(`<div class="strum-block">${caption}${renderStrummingHtml(main, grid, { isHalfBar: false, widthPct: 100, timeSig })}</div>`);
   }
   if (half) {
-    sections.push(`<div class="strum-block half-block"><div class="strum-block-label">Half Bar</div>${renderStrummingHtml(half, grid, { isHalfBar: true, widthPct: halfWidthPct })}</div>`);
+    sections.push(`<div class="strum-block half-block"><div class="strum-block-label">Half Bar</div>${renderStrummingHtml(half, grid, { isHalfBar: true, widthPct: halfWidthPct, timeSig })}</div>`);
   }
   return sections.join('');
 }
 
-export function renderInteractiveStrumEditorHtml(mainPattern, halfPattern = '', grid = 'auto') {
+export function renderInteractiveStrumEditorHtml(mainPattern, halfPattern = '', grid = 'auto', timeSig = '4/4') {
   const mainTrim = String(mainPattern || '').trim();
   const halfTrim = String(halfPattern || '').trim();
   const mainParsed = parseStrumTokens(mainTrim);
@@ -928,7 +977,7 @@ export function renderInteractiveStrumEditorHtml(mainPattern, halfPattern = '', 
       </div>
     `);
   } else {
-    const mainCodes = parseStrumSteps(mainTrim, grid, false) || Array(getStrumSlotCount(grid, false)).fill('-');
+    const mainCodes = parseStrumSteps(mainTrim, grid, false, timeSig) || Array(getStrumSlotCount(grid, false, timeSig)).fill('-');
     const mainSteps = mapCodesWithBars(mainCodes, mainParsed);
     blocks.push(`
       <div class="strum-block">
@@ -941,6 +990,7 @@ export function renderInteractiveStrumEditorHtml(mainPattern, halfPattern = '', 
         </div>
         ${buildStrumTimelineHtml(mainSteps, {
           grid,
+          timeSig,
           isHalfBar: false,
           hasManualBar: mainParsed.hasManualBar,
           interactive: true,
@@ -964,9 +1014,9 @@ export function renderInteractiveStrumEditorHtml(mainPattern, halfPattern = '', 
     `);
   } else {
     const mainLen = mainParsed.note
-      ? getStrumSlotCount(grid, false)
-      : (parseStrumSteps(mainTrim, grid, false)?.length || getStrumSlotCount(grid, false));
-    const halfCodes = parseStrumSteps(halfTrim, grid, true) || Array(getStrumSlotCount(grid, true)).fill('-');
+      ? getStrumSlotCount(grid, false, timeSig)
+      : (parseStrumSteps(mainTrim, grid, false, timeSig)?.length || getStrumSlotCount(grid, false, timeSig));
+    const halfCodes = parseStrumSteps(halfTrim, grid, true, timeSig) || Array(getStrumSlotCount(grid, true, timeSig)).fill('-');
     const halfSteps = mapCodesWithBars(halfCodes, halfParsed);
     const halfWidthPct = halfSteps.length < mainLen
       ? Math.max(50, Math.min(100, Math.round((halfSteps.length / mainLen) * 10000) / 100))
@@ -980,6 +1030,7 @@ export function renderInteractiveStrumEditorHtml(mainPattern, halfPattern = '', 
         </div>
         ${buildStrumTimelineHtml(halfSteps, {
           grid,
+          timeSig,
           isHalfBar: true,
           hasManualBar: halfParsed.hasManualBar,
           interactive: true,
@@ -994,15 +1045,56 @@ export function renderInteractiveStrumEditorHtml(mainPattern, halfPattern = '', 
   return blocks.join('');
 }
 
+export function getStrumPlaybackInfo(patternStr, grid = '8th') {
+  const safeGrid = ['8th', '16th', '3/4', '6/8'].includes(grid) ? grid : '8th';
+  const codes = parseStrumSteps(patternStr, safeGrid, false) || Array(getStrumSlotCount(safeGrid, false)).fill('-');
+  const steps = codes.map(code => ({
+    code,
+    type: code === 'D' ? 'down' : code === 'U' ? 'up' : code === 'X' ? 'mute' : 'rest',
+    barStart: false
+  }));
+  const slotsPerBeat = safeGrid === '16th' ? 4 : (safeGrid === '6/8' ? 1 : 2);
+  const beatsPerBar = safeGrid === '3/4' ? 3 : (safeGrid === '6/8' ? 6 : 4);
+  const labels = getStrumBeatLabels(steps.length, safeGrid, false);
+  return {
+    grid: safeGrid,
+    codes,
+    steps,
+    labels,
+    slotsPerBeat,
+    beatsPerBar,
+    totalSlots: steps.length
+  };
+}
+
+export function renderPracticeStrumGridHtml(patternStr, grid = '8th') {
+  const info = getStrumPlaybackInfo(patternStr, grid);
+  return buildStrumTimelineHtml(info.steps, {
+    grid: info.grid,
+    isHalfBar: false,
+    hasManualBar: false,
+    interactive: true,
+    target: 'practice',
+    widthPct: 100,
+    ariaLabel: `Interactive practice strumming grid (${info.grid})`
+  });
+}
+
+// Supports both spaced chord lines and compact barlines like |G | Em| or |:G / Em D:|
+const COMPACT_CHORD_TOKEN_RE = /(:\|:|\|:|:\||\|\||\|)|([^\s|:]+(?::(?!\|)[^\s|:]*)*)/g;
+
 function isChordsOverLyricsLine(line) {
   const trimmed = String(line || '').trim();
   if (!trimmed || trimmed.includes('[') || isTabLine(trimmed)) return false;
   if (/^\{.*\}$/.test(trimmed)) return false;
 
-  const parts = trimmed.split(/\s+/);
+  const spaced = trimmed.replace(/:\|:|\|:|:\||\|\||\|/g, ' ').trim();
+  if (!spaced) return false;
+
+  const parts = spaced.split(/\s+/);
   let chordHits = 0;
   for (const p of parts) {
-    if (/^[|/:%\-–—().,]+$/.test(p) || /^(?:[xX×]\d+|\d+[xX×])$/.test(p)) continue;
+    if (/^[/:%\-–—().,]+$/.test(p) || /^(?:[xX×]\d+|\d+[xX×])$/.test(p)) continue;
     const parsed = parseChordToken(p);
     if (parsed.playable || parsed.art === 'nc') {
       chordHits++;
@@ -1047,12 +1139,13 @@ export function convertChordsOverLyrics(raw) {
 
       if (nextIsLyric) {
         const placements = [];
-        const re = /\S+/g;
+        COMPACT_CHORD_TOKEN_RE.lastIndex = 0;
         let m;
-        while ((m = re.exec(line)) !== null) {
-          const parsed = parseChordToken(m[0]);
+        while ((m = COMPACT_CHORD_TOKEN_RE.exec(line)) !== null) {
+          if (!m[2]) continue;
+          const parsed = parseChordToken(m[2]);
           if (parsed.playable || parsed.art === 'nc') {
-            placements.push({ idx: m.index, chord: m[0] });
+            placements.push({ idx: m.index, chord: m[2] });
           }
         }
 
@@ -1068,7 +1161,9 @@ export function convertChordsOverLyrics(raw) {
         out.push(merged);
         i++;
       } else {
-        const wrapped = line.replace(/\S+/g, tok => {
+        COMPACT_CHORD_TOKEN_RE.lastIndex = 0;
+        const wrapped = line.replace(COMPACT_CHORD_TOKEN_RE, (full, delim, tok) => {
+          if (delim) return delim;
           const parsed = parseChordToken(tok);
           return parsed.playable || parsed.art === 'nc' ? `[${tok}]` : tok;
         });
@@ -1100,7 +1195,7 @@ export function extractPlainLyrics(content) {
     if (isTabLine(line) || isBarProgressionLine(line)) continue;
     if (/^\{.*\}$/.test(trimmed)) continue;
 
-    const plain = line.replace(/\[[^\]]+\]/g, '').replace(/\|/g, ' ').trim();
+    const plain = line.replace(/\[[^\]]+\]/g, '').replace(/:\|:|\|:|:\||\|\||\|/g, ' ').trim();
     if (plain) kept.push(plain);
   }
 

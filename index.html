@@ -64,6 +64,9 @@
         </div>
         <div class="filter-bar">
           <button id="btnFilterFav" class="chip-btn" aria-pressed="false">★ Favorites</button>
+          <select id="keyFilterSelect" class="compact-select" aria-label="Filter by key">
+            <option value="">All Keys</option>
+          </select>
           <select id="sortSelect" class="compact-select" aria-label="Sort songs">
             <option value="updated">Recent</option>
             <option value="title">Title A–Z</option>
@@ -203,7 +206,7 @@
           </label>
         </div>
 
-        <div class="form-grid-3">
+        <div class="form-grid-4">
           <label class="field">
             <span>Key</span>
             <select id="edKey">
@@ -247,6 +250,15 @@
           <label class="field">
             <span>BPM</span>
             <input id="edBpm" type="number" min="30" max="300" placeholder="e.g. 92">
+          </label>
+          <label class="field">
+            <span>Time Sig</span>
+            <select id="edTimeSig">
+              <option value="4/4" selected>4 / 4</option>
+              <option value="3/4">3 / 4</option>
+              <option value="6/8">6 / 8</option>
+              <option value="2/4">2 / 4</option>
+            </select>
           </label>
         </div>
 
@@ -322,7 +334,8 @@
             <input id="tapCustomChordInput" class="tap-custom-input" type="text" placeholder="Custom (F#m7)">
             <button type="button" id="btnUseCustomChord" class="btn btn-ghost btn-xs">Use</button>
             <button type="button" id="btnTapGranularity" class="btn btn-ghost btn-xs" title="Switch between Word and Syllable tapping">Word</button>
-            <button type="button" id="btnTapUndo" class="btn btn-ghost btn-xs" disabled title="Undo last chord tap">↶ Undo</button>
+            <button type="button" id="btnTapUndo" class="btn btn-ghost btn-xs" disabled title="Undo last chord tap (Ctrl+Z)">↶ Undo</button>
+            <button type="button" id="btnTapRedo" class="btn btn-ghost btn-xs" disabled title="Redo chord tap (Ctrl+Y)">↷ Redo</button>
             <span class="tap-hint">Tap text to place chord • Tap chord pill to remove</span>
           </div>
           <div id="tapEditorLines" class="tap-lines"></div>
@@ -340,45 +353,152 @@
       </form>
     </section>
 
-    <!-- VIEW 4: CHORDS LIBRARY -->
+    <!-- VIEW 4: CHORDS LIBRARY & PRACTICE -->
     <section id="viewChords" class="view hidden">
-      <div class="chords-lib-header">
+      <div class="chords-lib-header chords-top-bar">
         <div>
-          <h2 class="tool-view-title">Chords Library</h2>
-          <p class="tool-view-sub">Tap any chord diagram to view all voicings &amp; fingerings</p>
+          <h2 class="tool-view-title">Chords</h2>
+          <p id="chordsViewSub" class="tool-view-sub">Tap any chord diagram to view all voicings &amp; fingerings</p>
+        </div>
+        <div id="chordsModeTabs" class="seg-tabs" role="group" aria-label="Chords mode">
+          <button type="button" class="seg-tab active" data-chords-mode="browse" aria-pressed="true">Browse</button>
+          <button type="button" class="seg-tab" data-chords-mode="practice" aria-pressed="false">Practice</button>
         </div>
       </div>
 
-      <div class="chords-lib-controls">
-        <div class="search-box">
-          <input id="chordSearchInput" type="search" placeholder="Search chord (e.g. F#m7, Dsus4, C/G)..." autocomplete="off">
-          <button id="btnClearChordSearch" class="clear-btn hidden" aria-label="Clear chord search">✕</button>
-        </div>
+      <!-- Browse Panel -->
+      <div id="chordsBrowsePanel">
+        <div class="chords-lib-controls">
+          <div class="search-box">
+            <input id="chordSearchInput" type="search" placeholder="Search chord (e.g. F#m7, Dsus4, C/G)..." autocomplete="off">
+            <button id="btnClearChordSearch" class="clear-btn hidden" aria-label="Clear chord search">✕</button>
+          </div>
 
-        <div id="chordRootRow" class="chord-root-row" role="group" aria-label="Select root note"></div>
+          <div id="chordRootRow" class="chord-root-row" role="group" aria-label="Select root note"></div>
 
-        <div id="chordCatRow" class="chord-cat-row" role="group" aria-label="Chord category">
-          <button type="button" class="chip-btn active" data-chord-cat="common">Common</button>
-          <button type="button" class="chip-btn" data-chord-cat="inKey">In Key</button>
-          <button type="button" class="chip-btn" data-chord-cat="extended">Extended</button>
-          <button type="button" class="chip-btn" data-chord-cat="slash">Slash</button>
-          <button type="button" class="chip-btn" data-chord-cat="all">All</button>
-        </div>
+          <div id="chordCatRow" class="chord-cat-row" role="group" aria-label="Chord category">
+            <button type="button" class="chip-btn active" data-chord-cat="common">Common</button>
+            <button type="button" class="chip-btn" data-chord-cat="inKey">In Key</button>
+            <button type="button" class="chip-btn" data-chord-cat="extended">Extended</button>
+            <button type="button" class="chip-btn" data-chord-cat="slash">Slash</button>
+            <button type="button" class="chip-btn" data-chord-cat="all">All</button>
+          </div>
 
-        <div id="chordInKeyBar" class="chord-inkey-bar hidden">
-          <span id="chordInKeyLabel" class="tool-label">Chords in Key of C Major</span>
-          <div class="chord-inkey-toggle">
-            <button type="button" id="btnKeyMaj" class="chip-btn active" data-key-qual="major">Major</button>
-            <button type="button" id="btnKeyMin" class="chip-btn" data-key-qual="minor">Minor</button>
+          <div id="chordInKeyBar" class="chord-inkey-bar hidden">
+            <span id="chordInKeyLabel" class="tool-label">Chords in Key of C Major</span>
+            <div class="chord-inkey-toggle">
+              <button type="button" id="btnKeyMaj" class="chip-btn active" data-key-qual="major">Major</button>
+              <button type="button" id="btnKeyMin" class="chip-btn" data-key-qual="minor">Minor</button>
+            </div>
           </div>
         </div>
+
+        <div id="chordLibCount" class="song-count"></div>
+        <div id="chordLibGrid" class="chord-lib-grid"></div>
+
+        <div id="chordLibEmpty" class="empty-state hidden">
+          <p>No matching chords found.</p>
+        </div>
       </div>
 
-      <div id="chordLibCount" class="song-count"></div>
-      <div id="chordLibGrid" class="chord-lib-grid"></div>
+      <!-- Practice Panel -->
+      <div id="chordsPracticePanel" class="practice-panel hidden">
+        <div id="practiceDrillTabs" class="practice-drill-tabs" role="group" aria-label="Practice drill">
+          <button type="button" class="chip-btn active" data-practice-drill="chords" aria-pressed="true">Chord Transitions</button>
+          <button type="button" class="chip-btn" data-practice-drill="strum" aria-pressed="false">Strumming Grooves</button>
+        </div>
 
-      <div id="chordLibEmpty" class="empty-state hidden">
-        <p>No matching chords found.</p>
+        <!-- Drill A: Chord Transitions (Beat Timer) -->
+        <div id="practiceChordPanel" class="tool-view-card practice-card">
+          <div id="practiceChordPresets" class="practice-presets-row"></div>
+
+          <div class="practice-seq-wrap">
+            <div id="practiceChordSeq" class="practice-seq-row"></div>
+            <div class="practice-add-row">
+              <input id="practiceAddChordInput" class="tap-custom-input" type="text" placeholder="Add (e.g. Bm7)">
+              <button type="button" id="btnPracticeAddChord" class="btn btn-ghost btn-xs">+ Add</button>
+            </div>
+          </div>
+
+          <div class="practice-chord-stage">
+            <div class="practice-chord-box current">
+              <span class="practice-box-label">Now Playing</span>
+              <div id="practiceCurrChordName" class="practice-chord-title">G</div>
+              <div id="practiceCurrChordSvg" class="practice-chord-svg" role="button" tabindex="0" title="Tap to view all voicings"></div>
+            </div>
+            <div class="practice-chord-box next">
+              <span class="practice-box-label">Up Next</span>
+              <div id="practiceNextChordName" class="practice-chord-next-title">C</div>
+              <div id="practiceNextChordSvg" class="practice-chord-svg" role="button" tabindex="0" title="Tap to view all voicings"></div>
+            </div>
+          </div>
+
+          <div id="practiceChordBeatsRow" class="metro-beats-row" aria-hidden="true"></div>
+
+          <div class="practice-controls-block">
+            <div class="practice-bpm-row">
+              <span class="tool-label">BPM</span>
+              <button type="button" id="btnPracticeChordBpmDown" class="step-btn" aria-label="Decrease 5 BPM">−5</button>
+              <input id="practiceChordBpmSlider" type="range" min="40" max="180" value="70" aria-label="Chord transition BPM">
+              <button type="button" id="btnPracticeChordBpmUp" class="step-btn" aria-label="Increase 5 BPM">+5</button>
+              <span id="practiceChordBpmVal" class="tool-val">70</span>
+            </div>
+
+            <div class="practice-options-row">
+              <label class="practice-inline-select">
+                <span class="tool-label">Beats / Chord</span>
+                <select id="practiceBeatsPerChord" class="compact-select">
+                  <option value="2">2 Beats</option>
+                  <option value="4" selected>4 Beats</option>
+                  <option value="8">8 Beats</option>
+                </select>
+              </label>
+              <label class="toggle-row practice-click-toggle">
+                <span>Click Sound</span>
+                <input id="practiceChordClickToggle" type="checkbox" checked>
+              </label>
+            </div>
+
+            <button type="button" id="btnPracticeChordToggle" class="btn btn-primary practice-start-btn">▶ Start</button>
+          </div>
+        </div>
+
+        <!-- Drill B: Strumming Grooves (Animated Playhead) -->
+        <div id="practiceStrumPanel" class="tool-view-card practice-card hidden">
+          <div id="practiceStrumPresets" class="practice-presets-row"></div>
+
+          <div class="practice-strum-head">
+            <select id="practiceStrumGridSelect" class="compact-select" aria-label="Practice strumming grid">
+              <option value="8th" selected>8th (1 &amp; 2 &amp;)</option>
+              <option value="16th">16th (1 e &amp; a)</option>
+              <option value="3/4">3/4 (1 &amp; 2 &amp; 3 &amp;)</option>
+              <option value="6/8">6/8 (1 2 3 4 5 6)</option>
+            </select>
+            <button type="button" id="btnPracticeStrumClear" class="btn btn-ghost btn-xs">Clear</button>
+          </div>
+
+          <div id="practiceStrumBeatReadout" class="practice-strum-readout">Tap any beat slot to customize • Press Start</div>
+          <div id="practiceStrumGrid" class="practice-strum-grid"></div>
+
+          <div class="practice-controls-block">
+            <div class="practice-bpm-row">
+              <span class="tool-label">BPM</span>
+              <button type="button" id="btnPracticeStrumBpmDown" class="step-btn" aria-label="Decrease 5 BPM">−5</button>
+              <input id="practiceStrumBpmSlider" type="range" min="40" max="180" value="85" aria-label="Strumming practice BPM">
+              <button type="button" id="btnPracticeStrumBpmUp" class="step-btn" aria-label="Increase 5 BPM">+5</button>
+              <span id="practiceStrumBpmVal" class="tool-val">85</span>
+            </div>
+
+            <div class="practice-options-row">
+              <label class="toggle-row practice-click-toggle">
+                <span>Click Sound</span>
+                <input id="practiceStrumClickToggle" type="checkbox" checked>
+              </label>
+            </div>
+
+            <button type="button" id="btnPracticeStrumToggle" class="btn btn-primary practice-start-btn">▶ Start</button>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -503,7 +623,7 @@
 
         <div class="metro-extra-row">
           <label class="toggle-row metro-accent-toggle">
-            <span>Accent Beat 1</span>
+            <span id="metroAccentLabel">Accent Beat 1</span>
             <input id="metroAccentToggle" type="checkbox" checked>
           </label>
           <div class="tool-slider-group metro-vol-group">

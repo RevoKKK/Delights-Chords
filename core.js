@@ -4,6 +4,7 @@ import {
   transposeChord,
   transposeSongContent,
   getChordsForKey,
+  classifyDirective,
   renderSongHtml,
   renderStrummingStripHtml,
   renderInteractiveStrumEditorHtml,
@@ -38,10 +39,18 @@ import {
 import {
   initMetronome,
   setMetronomeBpm,
+  setMetronomeTimeSig,
   startMetronome,
   stopMetronome,
   isMetronomeRunning
 } from './metronome.js';
+
+import {
+  initPractice,
+  stopPractice,
+  isPracticeRunning,
+  refreshPracticeView
+} from './practice.js';
 
 import {
   startAudioScroll,
@@ -53,7 +62,7 @@ import {
   getAudioScrollMode
 } from './audio-scroll.js';
 
-export const APP_VERSION = 'v0.0.7';
+export const APP_VERSION = 'v0.0.8';
 
 // ============================================================
 // 1. FIREBASE & GOOGLE IDENTITY CONFIG
@@ -81,12 +90,18 @@ const STORAGE_DELETED_KEY = 'delights_chords_deleted_v1';
 const STORAGE_DIRTY_PREFS_KEY = 'delights_chords_dirty_prefs_v1';
 
 const VALID_STRUM_GRIDS = new Set(['auto', '8th', '16th', '3/4', '6/8']);
+const VALID_TIME_SIGS = new Set(['4/4', '3/4', '6/8', '2/4']);
 
 const EDITOR_KEY_NORMALIZE = {
   'D#': 'Eb', 'G#': 'Ab', 'A#': 'Bb',
   'Dbm': 'C#m', 'Gbm': 'F#m', 'A#m': 'Bbm', 'Abm': 'G#m',
   'Cb': 'B', 'Fb': 'E', 'B#': 'C', 'E#': 'F'
 };
+
+const KEY_SORT_ORDER = [
+  'C', 'C#', 'Db', 'D', 'D#', 'Eb', 'E', 'F', 'F#', 'Gb', 'G', 'G#', 'Ab', 'A', 'A#', 'Bb', 'B',
+  'Am', 'Bbm', 'Bm', 'Cm', 'C#m', 'Dm', 'D#m', 'Ebm', 'Em', 'Fm', 'F#m', 'Gm', 'G#m', 'Abm'
+];
 
 const TAB_STRINGS = ['e', 'B', 'G', 'D', 'A', 'E'];
 
@@ -105,11 +120,13 @@ const state = {
   view: 'library', // 'library' | 'song' | 'editor' | 'chords' | 'tuner' | 'metronome'
   currentSongId: null,
   currentSongSource: null, // 'library' | 'personal'
+  currentRenderedChords: [],
   directLibrarySong: null, // Fallback for ?lib=... before library snapshot arrives
   sharedSong: null,
   loadingSharedLink: false,
 
-  // Chords Library tab state
+  // Chords tab state (Browse | Practice)
+  chordsMode: 'browse', // 'browse' | 'practice'
   chordLibRoot: 'C',
   chordLibCat: 'common', // 'common' | 'inKey' | 'extended' | 'slash' | 'all'
   chordLibKeyQual: 'major', // 'major' | 'minor'
@@ -122,6 +139,7 @@ const state = {
   tapGranularity: 'word', // 'word' | 'syllable'
   tapActiveChord: 'G',
   tapUndoStack: [], // [{ content, lineIdx }]
+  tapRedoStack: [], // [{ content, lineIdx }]
   edLastStrumGrid: 'auto',
   lastEditorUsedChordsSig: '',
   editorSnapshot: '',
@@ -145,6 +163,7 @@ const state = {
   // Library filters
   search: '',
   onlyFav: false,
+  selectedKey: '',
   selectedTag: '',
   sortBy: 'updated',
 
@@ -559,6 +578,7 @@ function clearUrlQueryIfPresent() {
 // ============================================================
 function normalizeSong(raw = {}, fallbackSource = 'personal') {
   const grid = VALID_STRUM_GRIDS.has(raw.strumGrid) ? raw.strumGrid : 'auto';
+  const timeSig = VALID_TIME_SIGS.has(raw.timeSig) ? raw.timeSig : '4/4';
   return {
     id: String(raw.id || generateId()),
     source: raw.source === 'library' ? 'library' : fallbackSource,
@@ -572,6 +592,7 @@ function normalizeSong(raw = {}, fallbackSource = 'personal') {
     capo: Math.max(0, Math.min(11, Number(raw.capo) || 0)),
     transposeOffset: Math.max(-11, Math.min(11, Number(raw.transposeOffset) || 0)),
     bpm: raw.bpm ? Number(raw.bpm) : null,
+    timeSig,
     strumming: String(raw.strumming || '').trim(),
     strummingHalf: String(raw.strummingHalf || '').trim(),
     strumGrid: grid,
@@ -1386,7 +1407,6 @@ async function startPersonalSync(uid) {
     saveLocalPersonalSongs();
     updateBottomNavUI();
 
-    // Flush queued offline edits automatically once Firestore reconnects to live server
     if (!snap.metadata?.fromCache && hasPendingCloudSync()) {
       flushPendingCloudSync();
     }
@@ -1477,22 +1497,29 @@ function startUserPrefsSync(uid) {
       renderLibrary();
     } else if (active && prevEff) {
       const nextEff = getEffectiveSongPrefs(active, nextPrefs);
-      let controlsChanged = false;
+      let sheetAffected = false;
+      let speedAffected = false;
 
       if (state.viewTranspose === prevEff.transposeOffset && nextEff.transposeOffset !== prevEff.transposeOffset) {
         state.viewTranspose = nextEff.transposeOffset;
-        controlsChanged = true;
+        sheetAffected = true;
       }
       if (state.viewCapo === prevEff.capo && nextEff.capo !== prevEff.capo) {
         state.viewCapo = nextEff.capo;
-        controlsChanged = true;
+        sheetAffected = true;
       }
       if (state.viewScrollSpeed === prevEff.scrollSpeed && nextEff.scrollSpeed !== prevEff.scrollSpeed) {
         state.viewScrollSpeed = nextEff.scrollSpeed;
-        controlsChanged = true;
+        speedAffected = true;
       }
 
-      renderSongView(active, controlsChanged);
+      if (sheetAffected) {
+        renderSongView(active, true);
+      } else {
+        if (speedAffected) syncSpeedControlsUI();
+        syncSongFavButtonUI(active);
+        updateSaveViewPrefsButton(active);
+      }
     }
   }, err => {
     console.warn('Prefs sync error:', err);
@@ -1823,6 +1850,9 @@ function setView(viewName, options = {}) {
   if (state.view === 'tuner' && viewName !== 'tuner') {
     stopTuner();
   }
+  if (state.view === 'chords' && viewName !== 'chords') {
+    stopPractice();
+  }
 
   if (state.view === 'editor' && viewName !== 'editor' && state.pendingAppReload) {
     window.location.reload();
@@ -1850,7 +1880,7 @@ function setView(viewName, options = {}) {
   } else if (viewName === 'chords') {
     $('headerTitle').textContent = 'Delights Chords';
     if (!preserveQuery) clearUrlQueryIfPresent();
-    renderChordsLibrary();
+    syncChordsModeUI();
   } else if (viewName === 'tuner' || viewName === 'metronome') {
     $('headerTitle').textContent = 'Delights Chords';
     if (!preserveQuery) clearUrlQueryIfPresent();
@@ -1875,6 +1905,7 @@ function navigateToMainTab(tabKey) {
 
   state.activeSource = tabKey === 'personal' ? 'personal' : 'library';
   state.selectedTag = '';
+  state.selectedKey = '';
   history.replaceState({ view: 'library', source: state.activeSource }, '', window.location.pathname);
   setView('library');
 }
@@ -1962,6 +1993,39 @@ function getCurrentSourceList() {
 // ============================================================
 // 7. LIBRARY & MY SONGS RENDERING
 // ============================================================
+function renderKeyFilter() {
+  const select = $('keyFilterSelect');
+  if (!select) return;
+
+  const sourceList = getCurrentSourceList();
+  const keySet = new Set();
+  for (const song of sourceList) {
+    const eff = getEffectiveSongPrefs(song);
+    const effKey = transposeKey(song.key, eff.transposeOffset);
+    if (effKey) keySet.add(effKey);
+  }
+
+  const keys = Array.from(keySet).sort((a, b) => {
+    const ia = KEY_SORT_ORDER.indexOf(a);
+    const ib = KEY_SORT_ORDER.indexOf(b);
+    if (ia !== -1 && ib !== -1) return ia - ib;
+    if (ia !== -1) return -1;
+    if (ib !== -1) return 1;
+    return a.localeCompare(b);
+  });
+
+  if (state.selectedKey && !keySet.has(state.selectedKey)) {
+    state.selectedKey = '';
+  }
+
+  select.innerHTML = [
+    '<option value="">All Keys</option>',
+    ...keys.map(k => `<option value="${escapeHtml(k)}">Key ${escapeHtml(k)}</option>`)
+  ].join('');
+  select.value = state.selectedKey;
+  select.disabled = keys.length === 0;
+}
+
 function getFilteredSongs() {
   const sourceList = getCurrentSourceList();
   const q = state.search.trim().toLowerCase();
@@ -1969,6 +2033,7 @@ function getFilteredSongs() {
   let list = sourceList.filter(song => {
     const eff = getEffectiveSongPrefs(song);
     if (state.onlyFav && !eff.favorite) return false;
+    if (state.selectedKey && transposeKey(song.key, eff.transposeOffset) !== state.selectedKey) return false;
     if (state.selectedTag && !song.tags.includes(state.selectedTag)) return false;
     if (!q) return true;
     return getSongSearchHaystack(song).includes(q);
@@ -2014,6 +2079,7 @@ function renderTagFilters() {
 
 function renderLibrary() {
   updateBottomNavUI();
+  renderKeyFilter();
   renderTagFilters();
 
   const signedIn = isSignedIn();
@@ -2069,6 +2135,7 @@ function renderLibrary() {
     if (effKey) chips.push(`<span class="meta-chip accent">Key ${escapeHtml(effKey)}</span>`);
     if (eff.capo > 0) chips.push(`<span class="meta-chip">Capo ${eff.capo}</span>`);
     if (song.bpm) chips.push(`<span class="meta-chip">${song.bpm} BPM</span>`);
+    if (song.timeSig && song.timeSig !== '4/4') chips.push(`<span class="meta-chip">${escapeHtml(song.timeSig)}</span>`);
     if (song.source === 'personal' && song.isPublic) chips.push('<span class="meta-chip shared">Shared</span>');
     for (const t of song.tags.slice(0, 3)) {
       chips.push(`<span class="meta-chip">${escapeHtml(t)}</span>`);
@@ -2090,8 +2157,35 @@ function renderLibrary() {
 }
 
 // ============================================================
-// 7B. CHORDS LIBRARY TAB
+// 7B. CHORDS TAB (BROWSE LIBRARY & PRACTICE MODE)
 // ============================================================
+function syncChordsModeUI() {
+  const isPractice = state.chordsMode === 'practice';
+  if (!isPractice) stopPractice();
+
+  $('chordsModeTabs')?.querySelectorAll('[data-chords-mode]').forEach(btn => {
+    const active = btn.dataset.chordsMode === state.chordsMode;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+
+  $('chordsBrowsePanel')?.classList.toggle('hidden', isPractice);
+  $('chordsPracticePanel')?.classList.toggle('hidden', !isPractice);
+
+  const sub = $('chordsViewSub');
+  if (sub) {
+    sub.textContent = isPractice
+      ? 'Build clean chord transitions & steady strumming grooves'
+      : 'Tap any chord diagram to view all voicings & fingerings';
+  }
+
+  if (isPractice) {
+    refreshPracticeView();
+  } else {
+    renderChordsLibrary();
+  }
+}
+
 function renderChordRootButtons() {
   const row = $('chordRootRow');
   if (!row) return;
@@ -2117,15 +2211,20 @@ function renderChordsLibrary() {
     btn.classList.toggle('active', !isSearching && btn.dataset.chordCat === state.chordLibCat);
   });
 
+  // Resolve Ab Minor -> G# Minor in In-Key mode for consistent sharp/flat diatonic spelling
+  const displayKeyRoot = (state.chordLibRoot === 'Ab' && state.chordLibKeyQual === 'minor')
+    ? 'G#'
+    : state.chordLibRoot;
+
   $('chordInKeyBar')?.classList.toggle('hidden', !inKeyMode);
   if (inKeyMode) {
     const qualLabel = state.chordLibKeyQual === 'minor' ? 'Minor' : 'Major';
-    $('chordInKeyLabel').textContent = `Chords in Key of ${state.chordLibRoot} ${qualLabel}`;
+    $('chordInKeyLabel').textContent = `Chords in Key of ${displayKeyRoot} ${qualLabel}`;
     $('btnKeyMaj')?.classList.toggle('active', state.chordLibKeyQual === 'major');
     $('btnKeyMin')?.classList.toggle('active', state.chordLibKeyQual === 'minor');
   }
 
-  const keySymbol = state.chordLibRoot + (state.chordLibKeyQual === 'minor' ? 'm' : '');
+  const keySymbol = displayKeyRoot + (state.chordLibKeyQual === 'minor' ? 'm' : '');
   const keyChords = inKeyMode ? getChordsForKey(keySymbol, { includeDiminished: true }) : null;
 
   const list = getChordsLibraryList({
@@ -2148,7 +2247,7 @@ function renderChordsLibrary() {
     countEl.textContent = `${list.length} matching chord${list.length === 1 ? '' : 's'}`;
   } else if (inKeyMode) {
     const qualLabel = state.chordLibKeyQual === 'minor' ? 'Minor' : 'Major';
-    countEl.textContent = `${list.length} chords in Key of ${state.chordLibRoot} ${qualLabel}`;
+    countEl.textContent = `${list.length} chords in Key of ${displayKeyRoot} ${qualLabel}`;
   } else {
     const catLabels = { common: 'Common', extended: 'Extended', slash: 'Slash', all: 'All' };
     countEl.textContent = `${list.length} chord${list.length === 1 ? '' : 's'} in ${state.chordLibRoot} • ${catLabels[state.chordLibCat] || 'All'}`;
@@ -2181,6 +2280,15 @@ function syncSongBpmChipUI() {
   const active = Boolean(isMetronomeRunning() && state.songBpmMetroActive);
   bpmBtn.classList.toggle('bpm-active', active);
   bpmBtn.setAttribute('aria-pressed', String(active));
+}
+
+function syncSongFavButtonUI(song) {
+  const favBtn = $('btnToggleFav');
+  if (!favBtn || !song) return;
+  const eff = state.sharedSong ? { favorite: false } : getEffectiveSongPrefs(song);
+  favBtn.classList.toggle('hidden', Boolean(state.sharedSong));
+  favBtn.classList.toggle('is-fav', eff.favorite);
+  favBtn.textContent = eff.favorite ? '★' : '☆';
 }
 
 function getTuningPitchOffset(tuningStr = '') {
@@ -2245,7 +2353,7 @@ function renderStrummingStrip(song) {
     return;
   }
 
-  strip.innerHTML = renderStrummingStripHtml(song.strumming, song.strummingHalf, song.strumGrid);
+  strip.innerHTML = renderStrummingStripHtml(song.strumming, song.strummingHalf, song.strumGrid, song.timeSig || '4/4');
   strip.classList.remove('hidden');
 }
 
@@ -2290,44 +2398,40 @@ function getAudioPitchOffset() {
 }
 
 function renderSongView(song, syncControls = true) {
-  const eff = state.sharedSong
-    ? { transposeOffset: song.transposeOffset || 0, capo: song.capo || 0, scrollSpeed: song.scrollSpeed || 35, favorite: false }
-    : getEffectiveSongPrefs(song);
-
   $('headerTitle').textContent = song.title;
   $('songTitleDisplay').textContent = song.title;
   $('songArtistDisplay').textContent = song.artist || '';
   $('songArtistDisplay').classList.toggle('hidden', !song.artist);
 
-  const favBtn = $('btnToggleFav');
-  favBtn.classList.toggle('hidden', Boolean(state.sharedSong));
-  favBtn.classList.toggle('is-fav', eff.favorite);
-  favBtn.textContent = eff.favorite ? '★' : '☆';
+  syncSongFavButtonUI(song);
 
-  // Universal Capo-Shape standard: stored chords are written for song.capo; changing Capo shifts shapes by -(viewCapo - song.capo)
+  // Universal Capo-Shape logic: when Capo shifts with Auto-transpose ON, Key chip shows true sounding key
   const baseCapo = Number(song.capo) || 0;
   const capoDelta = state.prefs.capoTranspose ? (state.viewCapo - baseCapo) : 0;
   const shapeShift = getCapoShapeShift(song);
   const effKey = transposeKey(song.key, state.viewTranspose);
+  const soundingKey = transposeKey(song.key, state.viewTranspose + baseCapo);
   const shapeKey = transposeKey(song.key, shapeShift);
 
   const bpmActive = Boolean(isMetronomeRunning() && state.songBpmMetroActive);
   const meta = [];
   if (effKey) {
-    const keyLabel = (state.viewCapo === 0 && capoDelta !== 0 && shapeKey && shapeKey !== effKey)
-      ? `Key ${escapeHtml(shapeKey)}`
-      : `Key ${escapeHtml(effKey)}`;
-    meta.push(`<span class="meta-chip accent">${keyLabel}</span>`);
+    const keyLabel = capoDelta !== 0 ? soundingKey : effKey;
+    meta.push(`<span class="meta-chip accent">Key ${escapeHtml(keyLabel)}</span>`);
   }
   if (state.viewCapo > 0) {
-    const showShapeHint = Boolean(state.prefs.capoTranspose && capoDelta !== 0 && shapeKey && shapeKey !== effKey);
+    const showShapeHint = Boolean(state.prefs.capoTranspose && capoDelta !== 0 && shapeKey);
     const capoLabel = showShapeHint
       ? `Capo ${state.viewCapo} (${escapeHtml(shapeKey)} shapes)`
       : `Capo ${state.viewCapo}`;
     meta.push(`<span class="meta-chip accent">${capoLabel}</span>`);
   }
   if (song.bpm) {
-    meta.push(`<button type="button" class="meta-chip clickable${bpmActive ? ' bpm-active' : ''}" data-open-bpm="${song.bpm}" aria-pressed="${bpmActive}" title="Tap to start or stop metronome at ${song.bpm} BPM">♩ ${song.bpm} BPM</button>`);
+    const sigText = song.timeSig && song.timeSig !== '4/4' ? ` (${song.timeSig})` : '';
+    meta.push(`<button type="button" class="meta-chip clickable${bpmActive ? ' bpm-active' : ''}" data-open-bpm="${song.bpm}" aria-pressed="${bpmActive}" title="Tap to start or stop metronome at ${song.bpm} BPM${sigText}">♩ ${song.bpm} BPM</button>`);
+  }
+  if (song.timeSig && song.timeSig !== '4/4') {
+    meta.push(`<span class="meta-chip">${escapeHtml(song.timeSig)}</span>`);
   }
   if (song.tuning && song.tuning !== 'Standard') {
     const tuningPresetKey = matchTuningPresetKey(song.tuning);
@@ -2359,6 +2463,7 @@ function renderSongView(song, syncControls = true) {
 
   const preferFlat = shouldUseFlats(song.key, shapeShift);
   const { html, chords } = renderSongHtml(song.content, shapeShift, preferFlat);
+  state.currentRenderedChords = chords;
   $('songBody').innerHTML = html || '<div class="comment-line">No lyrics or chords yet.</div>';
 
   renderChordsUsedStrip(chords);
@@ -2402,6 +2507,7 @@ function updateSaveViewPrefsButton(song) {
 
 function renderChordsUsedStrip(chords) {
   const strip = $('chordsUsedStrip');
+  $('btnToggleChordsBar')?.classList.toggle('active', state.showChordsBar);
   if (!state.showChordsBar || !chords.length) {
     strip.classList.add('hidden');
     strip.innerHTML = '';
@@ -2574,6 +2680,7 @@ async function toggleAutoScroll() {
   if (state.scrollMode === 'sound' || state.scrollMode === 'chord') {
     stopTuner();
     stopMetronome();
+    stopPractice();
     state.audioSoundActive = false;
 
     const started = await startAudioScroll({
@@ -2690,6 +2797,7 @@ function getEditorFormSnapshot() {
     $('edKey').value,
     $('edCapo').value,
     $('edBpm').value,
+    $('edTimeSig').value,
     $('edTuning').value,
     $('edStrumGrid').value,
     $('edStrumming').value,
@@ -2704,15 +2812,16 @@ function isEditorDirty() {
   return state.view === 'editor' && Boolean(state.editorSnapshot) && getEditorFormSnapshot() !== state.editorSnapshot;
 }
 
-function updateTapUndoUI() {
-  const btn = $('btnTapUndo');
-  if (btn) btn.disabled = state.tapUndoStack.length === 0;
+function updateTapHistoryUI() {
+  if ($('btnTapUndo')) $('btnTapUndo').disabled = state.tapUndoStack.length === 0;
+  if ($('btnTapRedo')) $('btnTapRedo').disabled = state.tapRedoStack.length === 0;
 }
 
-function clearTapUndoStack() {
-  if (!state.tapUndoStack.length) return;
+function clearTapHistory() {
+  if (!state.tapUndoStack.length && !state.tapRedoStack.length) return;
   state.tapUndoStack = [];
-  updateTapUndoUI();
+  state.tapRedoStack = [];
+  updateTapHistoryUI();
 }
 
 function renderEditorStrumPreview() {
@@ -2721,8 +2830,9 @@ function renderEditorStrumPreview() {
   const main = $('edStrumming').value.trim();
   const half = $('edStrummingHalf').value.trim();
   const grid = $('edStrumGrid').value || 'auto';
+  const timeSig = $('edTimeSig')?.value || '4/4';
 
-  box.innerHTML = renderInteractiveStrumEditorHtml(main, half, grid);
+  box.innerHTML = renderInteractiveStrumEditorHtml(main, half, grid, timeSig);
 }
 
 function setEditorMode(mode) {
@@ -2753,7 +2863,7 @@ function transposeEditorSheet(semitones) {
 
   $('edKey').value = nextKey;
   $('edContent').value = transposeSongContent($('edContent').value, semitones, useFlats);
-  clearTapUndoStack();
+  clearTapHistory();
 
   const tapParsed = parseChordToken(state.tapActiveChord);
   if (tapParsed.playable && tapParsed.base) {
@@ -2790,7 +2900,8 @@ function openEditor(song = null, options = {}) {
   state.editingOriginSource = song ? song.source : null;
   state.lastEditorUsedChordsSig = '';
   state.tapUndoStack = [];
-  updateTapUndoUI();
+  state.tapRedoStack = [];
+  updateTapHistoryUI();
 
   initTabBuilderGrid(16);
 
@@ -2799,6 +2910,7 @@ function openEditor(song = null, options = {}) {
   $('edKey').value = normalizeEditorKey(song ? song.key : 'G');
   $('edCapo').value = song ? song.capo : 0;
   $('edBpm').value = song && song.bpm ? song.bpm : '';
+  $('edTimeSig').value = song && VALID_TIME_SIGS.has(song.timeSig) ? song.timeSig : '4/4';
   setEditorTuningValue(song ? song.tuning : 'Standard');
   const initialGrid = song && VALID_STRUM_GRIDS.has(song.strumGrid) ? song.strumGrid : 'auto';
   $('edStrumGrid').value = initialGrid;
@@ -2941,10 +3053,10 @@ function applyArticulationAtCursor(textarea, suffix) {
   showToast(`Tap a chord first, then tap ${suffix === '*' ? '* ↓' : 'x ↓✕'} to mark it`);
 }
 
-// --- Tap-to-Place Chord Mode (Word + Syllable, Inline | Guard, Scroll-Safe Updates & Undo) ---
+// --- Tap-to-Place Chord Mode (Word + Syllable, Directives, Inline Bars, Scroll-Safe & Undo/Redo) ---
 function tokenizeLyricLineForTap(line, granularity = 'word') {
   const tokens = [];
-  const re = /\[([^\]]+)\]|(\|)|(\s+|[^\s\[\]|]+)/g;
+  const re = /\[([^\]]+)\]|(:\|:|\|:|:\||\|\||\|)|(\s+|[^\s\[\]|]+(?::(?!\|)[^\s\[\]|]*)*)/g;
   let pendingChord = '';
   let m;
 
@@ -2954,12 +3066,12 @@ function tokenizeLyricLineForTap(line, granularity = 'word') {
         tokens.push({ chord: pendingChord, text: '' });
       }
       pendingChord = m[1].trim();
-    } else if (m[2] === '|') {
+    } else if (m[2] !== undefined) {
       if (pendingChord) {
         tokens.push({ chord: pendingChord, text: '' });
         pendingChord = '';
       }
-      tokens.push({ chord: '', text: '|', isBar: true });
+      tokens.push({ chord: '', text: m[2], isBar: true });
     } else if (m[3] !== undefined) {
       const part = m[3];
       if (/^\s+$/.test(part)) {
@@ -2999,7 +3111,7 @@ function buildTapLineInnerHtml(line, lineIdx) {
   const tokens = tokenizeLyricLineForTap(line, state.tapGranularity);
   const pieces = tokens.map((tok, tokIdx) => {
     if (tok.isSpace) return '<span class="tap-space" aria-hidden="true"></span>';
-    if (tok.isBar) return '<span class="tap-bar-sep" aria-hidden="true"></span>';
+    if (tok.isBar) return `<span class="tap-bar-sep" title="${escapeHtml(tok.text)}" aria-hidden="true"></span>`;
     const pill = tok.chord
       ? `<button type="button" class="tap-chord-pill" data-tap-remove="${lineIdx}:${tokIdx}" title="Tap to remove chord">${escapeHtml(tok.chord)} ✕</button>`
       : '';
@@ -3012,7 +3124,6 @@ function buildTapLineInnerHtml(line, lineIdx) {
   return `${pieces}<button type="button" class="tap-end-slot" data-tap-append="${lineIdx}" title="Add chord at end of line">+ ${escapeHtml(state.tapActiveChord)}</button>`;
 }
 
-// Update active chord labels in-place without rebuilding Tap Editor lines (preserves scroll position)
 function syncTapActiveChordUI() {
   $('tapActiveChordDisplay').textContent = state.tapActiveChord;
   const label = `+ ${state.tapActiveChord}`;
@@ -3043,7 +3154,7 @@ function renderTapEditor() {
   $('tapActiveChordDisplay').textContent = state.tapActiveChord;
   $('btnTapGranularity').textContent = isSyl ? 'Syllable' : 'Word';
   $('btnTapGranularity').classList.toggle('active', isSyl);
-  updateTapUndoUI();
+  updateTapHistoryUI();
 
   if (!raw.trim()) {
     container.innerHTML = '<div class="comment-line">Type or paste your lyrics in Text Edit first, then switch to Tap Chords to place chords with one tap.</div>';
@@ -3055,14 +3166,15 @@ function renderTapEditor() {
 
   lines.forEach((line, lineIdx) => {
     const trimmed = line.trim();
+    const directive = classifyDirective(trimmed);
 
     if (inTab) {
       html.push(`<div class="tap-line-tab">${escapeHtml(line)}</div>`);
-      if (/^\{(?:eot|end_of_tab|\/tab)\}$/i.test(trimmed)) inTab = false;
+      if (directive?.type === 'tab_end') inTab = false;
       return;
     }
 
-    if (/^\{(?:sot|start_of_tab|tab)\}$/i.test(trimmed)) {
+    if (directive?.type === 'tab_start') {
       inTab = true;
       html.push('<div class="tap-line-section">Guitar Tab</div>');
       return;
@@ -3078,8 +3190,14 @@ function renderTapEditor() {
       return;
     }
 
-    if (/^\{[^{}]+\}$/.test(trimmed)) {
-      html.push(`<div class="tap-line-section">${escapeHtml(trimmed.replace(/[{}]/g, ''))}</div>`);
+    if (directive) {
+      if (directive.type === 'comment') {
+        html.push(`<div class="tap-line-comment">${escapeHtml(directive.label)}</div>`);
+      } else if (directive.type === 'section') {
+        html.push(`<div class="tap-line-section">${escapeHtml(directive.label)}</div>`);
+      } else {
+        html.push(`<div class="tap-line-directive">${escapeHtml(trimmed)}</div>`);
+      }
       return;
     }
 
@@ -3101,7 +3219,8 @@ function updateTapLine(lineIdx, mutator) {
 
   state.tapUndoStack.push({ content: prevContent, lineIdx });
   if (state.tapUndoStack.length > 40) state.tapUndoStack.shift();
-  updateTapUndoUI();
+  state.tapRedoStack = [];
+  updateTapHistoryUI();
 
   lines[lineIdx] = nextLine;
   $('edContent').value = lines.join('\n');
@@ -3116,11 +3235,7 @@ function updateTapLine(lineIdx, mutator) {
   syncQuickChordChipsIfChanged();
 }
 
-function undoLastTapEdit() {
-  if (!state.tapUndoStack.length) return;
-  const entry = state.tapUndoStack.pop();
-  updateTapUndoUI();
-
+function applyTapHistoryEntry(entry) {
   $('edContent').value = entry.content;
   const lines = entry.content.replace(/\r\n?/g, '\n').split('\n');
   const lineEl = $('tapEditorLines')?.querySelector(`[data-tap-line="${entry.lineIdx}"]`);
@@ -3129,8 +3244,25 @@ function undoLastTapEdit() {
   } else {
     renderTapEditor();
   }
-
   syncQuickChordChipsIfChanged();
+}
+
+function undoLastTapEdit() {
+  if (!state.tapUndoStack.length) return;
+  const entry = state.tapUndoStack.pop();
+  state.tapRedoStack.push({ content: $('edContent').value, lineIdx: entry.lineIdx });
+  if (state.tapRedoStack.length > 40) state.tapRedoStack.shift();
+  updateTapHistoryUI();
+  applyTapHistoryEntry(entry);
+}
+
+function redoLastTapEdit() {
+  if (!state.tapRedoStack.length) return;
+  const entry = state.tapRedoStack.pop();
+  state.tapUndoStack.push({ content: $('edContent').value, lineIdx: entry.lineIdx });
+  if (state.tapUndoStack.length > 40) state.tapUndoStack.shift();
+  updateTapHistoryUI();
+  applyTapHistoryEntry(entry);
 }
 
 // --- Visual Guitar Tab Builder ---
@@ -3596,6 +3728,12 @@ function bindEvents() {
     renderLibrary();
   });
 
+  $('keyFilterSelect').addEventListener('change', e => {
+    blurEl(e.currentTarget);
+    state.selectedKey = e.target.value;
+    renderLibrary();
+  });
+
   $('sortSelect').addEventListener('change', e => {
     blurEl(e.currentTarget);
     state.sortBy = e.target.value;
@@ -3642,6 +3780,17 @@ function bindEvents() {
     e.preventDefault();
     const song = getSongById(card.dataset.songId, card.dataset.songSource);
     if (song) openSong(song, false);
+  });
+
+  // Chords Tab: Browse | Practice Switcher
+  $('chordsModeTabs').addEventListener('click', e => {
+    const btn = e.target.closest('[data-chords-mode]');
+    if (!btn) return;
+    blurEl(btn);
+    const next = btn.dataset.chordsMode === 'practice' ? 'practice' : 'browse';
+    if (next === state.chordsMode) return;
+    state.chordsMode = next;
+    syncChordsModeUI();
   });
 
   // Chords Library controls
@@ -3707,7 +3856,7 @@ function bindEvents() {
     openChordModal(card.dataset.chord);
   });
 
-  // Song Meta Chips -> Clean Toggle Metronome (BPM) & Tuner Preset Shortcut (Tuning)
+  // Song Meta Chips -> Toggle Metronome (BPM + Time Sig) & Tuner Preset Shortcut (Tuning)
   $('songMetaRow').addEventListener('click', e => {
     const bpmBtn = e.target.closest('[data-open-bpm]');
     if (bpmBtn) {
@@ -3721,6 +3870,9 @@ function bindEvents() {
         syncSongBpmChipUI();
       } else {
         if (isAudioScrollRunning()) stopAutoScroll();
+        stopPractice();
+        const activeSong = getActiveSong();
+        setMetronomeTimeSig(activeSong?.timeSig || '4/4');
         setMetronomeBpm(bpm);
         state.songBpmMetroActive = true;
         startMetronome();
@@ -3742,7 +3894,7 @@ function bindEvents() {
     }
   });
 
-  // Song performance controls (Style A Flat Hairline Rows — all release focus cleanly)
+  // Song performance controls (Favorite & Chords toggles preserve active Mic Chord tracking)
   $('btnToggleFav').addEventListener('click', async e => {
     blurEl(e.currentTarget);
     const song = getActiveSong();
@@ -3753,7 +3905,7 @@ function bindEvents() {
     }
     const eff = getEffectiveSongPrefs(song);
     await saveUserSongPrefs(song.id, { favorite: !eff.favorite });
-    renderSongView(song, false);
+    syncSongFavButtonUI(song);
   });
 
   $('btnTransDown').addEventListener('click', e => {
@@ -3813,7 +3965,7 @@ function bindEvents() {
     showToast('Text size reset to 17');
   });
 
-  // Full-Width Scroll Speed Slider + Fine-Tune Buttons (clamps cleanly at 1..100)
+  // Full-Width Scroll Speed Slider + Fine-Tune Buttons (1..100)
   const setScrollSpeed = nextVal => {
     const num = Number(nextVal);
     const safe = Number.isFinite(num) ? Math.round(num) : 35;
@@ -3856,7 +4008,7 @@ function bindEvents() {
     const song = getActiveSong();
     if (!song) return;
     state.showChordsBar = !state.showChordsBar;
-    renderSongView(song, false);
+    renderChordsUsedStrip(state.currentRenderedChords);
   });
 
   $('btnToggleStrumBar').addEventListener('click', e => {
@@ -3904,7 +4056,7 @@ function bindEvents() {
         }
 
         const refreshed = getActiveSong() || song;
-        renderSongView(refreshed, false);
+        updateSaveViewPrefsButton(refreshed);
 
         if (speedChanged && keyOrCapoChanged) {
           showToast('Saved Library default speed & your key/capo');
@@ -3926,7 +4078,7 @@ function bindEvents() {
       scrollSpeed: state.viewScrollSpeed
     });
     if (saved) {
-      renderSongView(song, false);
+      updateSaveViewPrefsButton(song);
       showToast('Saved to your personal preferences');
     }
   });
@@ -4079,7 +4231,12 @@ function bindEvents() {
     renderChordModalVoicing();
   });
 
-  // Editor Strumming: Text inputs, Beat Grid Remapping, Presets, Per-Row Clear & Interactive Tap-to-Build
+  // Editor Time Signature & Strumming Builder
+  $('edTimeSig').addEventListener('change', e => {
+    blurEl(e.currentTarget);
+    renderEditorStrumPreview();
+  });
+
   $('edStrumming').addEventListener('input', renderEditorStrumPreview);
   $('edStrummingHalf').addEventListener('input', renderEditorStrumPreview);
 
@@ -4087,13 +4244,14 @@ function bindEvents() {
     blurEl(e.currentTarget);
     const prevGrid = state.edLastStrumGrid || 'auto';
     const nextGrid = e.target.value || 'auto';
+    const timeSig = $('edTimeSig')?.value || '4/4';
     state.edLastStrumGrid = nextGrid;
 
     if ($('edStrumming').value.trim()) {
-      $('edStrumming').value = remapStrumSteps($('edStrumming').value, prevGrid, nextGrid, false);
+      $('edStrumming').value = remapStrumSteps($('edStrumming').value, prevGrid, nextGrid, false, timeSig);
     }
     if ($('edStrummingHalf').value.trim()) {
-      $('edStrummingHalf').value = remapStrumSteps($('edStrummingHalf').value, prevGrid, nextGrid, true);
+      $('edStrummingHalf').value = remapStrumSteps($('edStrummingHalf').value, prevGrid, nextGrid, true, timeSig);
     }
     renderEditorStrumPreview();
   });
@@ -4120,8 +4278,9 @@ function bindEvents() {
     const isHalfBar = target === 'half';
     const inputEl = isHalfBar ? $('edStrummingHalf') : $('edStrumming');
     const grid = $('edStrumGrid').value || 'auto';
+    const timeSig = $('edTimeSig')?.value || '4/4';
 
-    const nextVal = cycleStrumSlot(inputEl.value, slotIdx, grid, isHalfBar);
+    const nextVal = cycleStrumSlot(inputEl.value, slotIdx, grid, isHalfBar, timeSig);
     if (nextVal === null) return;
     inputEl.value = nextVal;
     renderEditorStrumPreview();
@@ -4165,7 +4324,7 @@ function bindEvents() {
   });
 
   $('edContent').addEventListener('input', () => {
-    clearTapUndoStack();
+    clearTapHistory();
     clearTimeout(quickChipsTimer);
     quickChipsTimer = setTimeout(() => {
       if (state.view === 'editor') renderQuickChordChips();
@@ -4183,7 +4342,7 @@ function bindEvents() {
       } else {
         if (state.editorMode !== 'text') setEditorMode('text');
         insertAtCursor($('edContent'), `[${chord}]`);
-        clearTapUndoStack();
+        clearTapHistory();
       }
       return;
     }
@@ -4204,7 +4363,7 @@ function bindEvents() {
       } else {
         if (state.editorMode !== 'text') setEditorMode('text');
         applyArticulationAtCursor($('edContent'), suffix);
-        clearTapUndoStack();
+        clearTapHistory();
       }
       return;
     }
@@ -4218,7 +4377,7 @@ function bindEvents() {
       } else {
         if (state.editorMode !== 'text') setEditorMode('text');
         insertAtCursor($('edContent'), '[N.C.]');
-        clearTapUndoStack();
+        clearTapHistory();
       }
       return;
     }
@@ -4229,7 +4388,7 @@ function bindEvents() {
       if (state.editorMode !== 'text') setEditorMode('text');
       const caretBack = Number(insertBtn.dataset.caretBack) || 0;
       insertAtCursor($('edContent'), insertBtn.dataset.insert, caretBack);
-      clearTapUndoStack();
+      clearTapHistory();
     }
   });
 
@@ -4252,6 +4411,11 @@ function bindEvents() {
   $('btnTapUndo').addEventListener('click', e => {
     blurEl(e.currentTarget);
     undoLastTapEdit();
+  });
+
+  $('btnTapRedo').addEventListener('click', e => {
+    blurEl(e.currentTarget);
+    redoLastTapEdit();
   });
 
   const applyCustomTapChord = () => {
@@ -4373,7 +4537,7 @@ function bindEvents() {
   $('btnInsertTabBuilder').addEventListener('click', () => {
     const tabText = formatTabBuilderOutput();
     const ed = $('edContent');
-    clearTapUndoStack();
+    clearTapHistory();
     if (state.editorMode !== 'text') {
       ed.value = ed.value.trim() ? `${ed.value.trim()}\n\n${tabText}` : tabText;
       if (state.editorMode === 'tap') renderTapEditor();
@@ -4397,7 +4561,7 @@ function bindEvents() {
   $('btnApplyPaste').addEventListener('click', () => {
     const converted = convertChordsOverLyrics($('pasteRawInput').value);
     const ed = $('edContent');
-    clearTapUndoStack();
+    clearTapHistory();
     ed.value = ed.value.trim() ? `${ed.value.trim()}\n\n${converted}` : converted;
     renderQuickChordChips();
     if (state.editorMode === 'tap') renderTapEditor();
@@ -4481,6 +4645,7 @@ function bindEvents() {
       transposeOffset: keyChanged ? 0 : (existing ? existing.transposeOffset : 0),
       capo: nextCapo,
       bpm: $('edBpm').value ? Number($('edBpm').value) : null,
+      timeSig: $('edTimeSig').value || '4/4',
       tuning: $('edTuning').value || 'Standard',
       strumGrid: $('edStrumGrid').value || 'auto',
       strumming: $('edStrumming').value.trim(),
@@ -4639,10 +4804,12 @@ function bindEvents() {
     showToast('Signed out');
   });
 
-  // Save Performance & Display Settings (preserves currently toggled Chords/Strum strips unless those defaults changed)
+  // Save Performance & Display Settings (preserves currently toggled Chords/Strum strips unless defaults changed)
   $('btnSaveSettings').addEventListener('click', () => {
     const prevShowChords = Boolean(state.prefs.showChordsBar);
     const prevShowStrum = Boolean(state.prefs.showStrumBar);
+    const prevCapoTranspose = Boolean(state.prefs.capoTranspose);
+    const prevLeftHanded = Boolean(state.prefs.leftHanded);
 
     state.prefs.showChordsBar = Boolean($('prefShowChordsBar').checked);
     state.prefs.showStrumBar = Boolean($('prefShowStrumBar').checked);
@@ -4662,9 +4829,21 @@ function bindEvents() {
       if (state.prefs.showStrumBar !== prevShowStrum) {
         state.showStrumBar = Boolean(state.prefs.showStrumBar && hasAnyStrumming(active));
       }
-      if (active) renderSongView(active, false);
+      if (active) {
+        if (state.prefs.capoTranspose !== prevCapoTranspose) {
+          renderSongView(active, false);
+        } else {
+          if (state.prefs.showChordsBar !== prevShowChords || state.prefs.leftHanded !== prevLeftHanded) {
+            renderChordsUsedStrip(state.currentRenderedChords);
+          }
+          if (state.prefs.showStrumBar !== prevShowStrum) {
+            renderStrummingStrip(active);
+          }
+        }
+      }
     } else if (state.view === 'chords') {
-      renderChordsLibrary();
+      if (state.chordsMode === 'practice') refreshPracticeView();
+      else renderChordsLibrary();
     }
 
     if (!$('modalChord').classList.contains('hidden')) {
@@ -4719,6 +4898,21 @@ function bindEvents() {
 
     const tag = document.activeElement?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+    // Tap Chords Undo / Redo shortcuts (Ctrl+Z / Ctrl+Y / Cmd+Shift+Z)
+    if (state.view === 'editor' && state.editorMode === 'tap' && !anyModalOpen() && (e.ctrlKey || e.metaKey)) {
+      const k = e.key.toLowerCase();
+      if (k === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        undoLastTapEdit();
+        return;
+      }
+      if (k === 'y' || (k === 'z' && e.shiftKey)) {
+        e.preventDefault();
+        redoLastTapEdit();
+        return;
+      }
+    }
 
     if (state.modalStack[state.modalStack.length - 1] === 'modalChord') {
       if (e.key === 'ArrowLeft' && !$('btnVoicingPrev').disabled) {
@@ -4820,7 +5014,7 @@ function bindEvents() {
     }
   });
 
-  // Auto-pause mic streams, auto-scroll & metronome when backgrounded; flush pending sync on return
+  // Auto-pause mic streams, auto-scroll, metronome & practice when backgrounded; flush pending sync on return
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
       if (isTunerRunning()) stopTuner();
@@ -4829,6 +5023,9 @@ function bindEvents() {
       }
       if (isMetronomeRunning()) {
         stopMetronome();
+      }
+      if (isPracticeRunning()) {
+        stopPractice();
       }
       return;
     }
@@ -4852,10 +5049,10 @@ function bindEvents() {
       loadChordDatabase().then(loaded => {
         if (!loaded) return;
         if (state.view === 'song') {
-          const active = getActiveSong();
-          if (active) renderSongView(active, false);
+          renderChordsUsedStrip(state.currentRenderedChords);
         } else if (state.view === 'chords') {
-          renderChordsLibrary();
+          if (state.chordsMode === 'practice') refreshPracticeView();
+          else renderChordsLibrary();
         }
         if (!$('modalChord').classList.contains('hidden')) {
           openChordModal(state.modalChordName);
@@ -4935,7 +5132,10 @@ async function init() {
   initTuner({
     onToast: showToast,
     onWakeLockChange: active => {
-      if (active) stopMetronome();
+      if (active) {
+        stopMetronome();
+        stopPractice();
+      }
       setWakeLockHolder('tuner', active);
     }
   });
@@ -4945,6 +5145,7 @@ async function init() {
       if (active) {
         if (isTunerRunning()) stopTuner();
         if (isAudioScrollRunning()) stopAutoScroll();
+        stopPractice();
       }
       setWakeLockHolder('metronome', active);
     },
@@ -4952,6 +5153,18 @@ async function init() {
       if (!running) state.songBpmMetroActive = false;
       syncSongBpmChipUI();
     }
+  });
+
+  initPractice({
+    getLeftHanded: () => Boolean(state.prefs.leftHanded),
+    onStart: () => {
+      if (isTunerRunning()) stopTuner();
+      if (isMetronomeRunning()) stopMetronome();
+      if (isAudioScrollRunning()) stopAutoScroll();
+    },
+    onWakeLockChange: active => setWakeLockHolder('practice', active),
+    onToast: showToast,
+    onOpenChord: chordName => openChordModal(chordName)
   });
 
   bindEvents();
@@ -4965,10 +5178,10 @@ async function init() {
   loadChordDatabase().then(loaded => {
     if (!loaded) return;
     if (state.view === 'song') {
-      const active = getActiveSong();
-      if (active) renderSongView(active, false);
+      renderChordsUsedStrip(state.currentRenderedChords);
     } else if (state.view === 'chords') {
-      renderChordsLibrary();
+      if (state.chordsMode === 'practice') refreshPracticeView();
+      else renderChordsLibrary();
     }
     if (!$('modalChord').classList.contains('hidden')) {
       const info = getChordPositions(state.modalChordName);
