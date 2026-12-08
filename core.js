@@ -64,7 +64,7 @@ import {
   getAudioScrollMode
 } from './audio-scroll.js';
 
-export const APP_VERSION = 'v0.0.9';
+export const APP_VERSION = 'v1.0.0';
 
 // ============================================================
 // 1. FIREBASE & GOOGLE IDENTITY CONFIG
