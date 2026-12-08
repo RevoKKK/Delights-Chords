@@ -159,12 +159,15 @@ const pState = {
   voicingByChord: {}, // { [chordName]: voicingIdx }
   peekCurrent: false,
   peekNext: false,
+  peekThen: false,
 
-  // Display vs. Scheduler indexes (kept separate to prevent lookahead collision)
+  // Display vs. Scheduler indexes (3-card queue kept separate to prevent lookahead collision)
   displayCurrIdx: 0,
   displayNextIdx: 1,
+  displayThenIdx: 2,
   schedCurrIdx: 0,
   schedNextIdx: 1,
+  schedThenIdx: 2,
   schedChordBeat: 0,
   schedSubStep: 0,
 
@@ -518,6 +521,27 @@ function getVoicingIndexForChord(chordName, totalPositions) {
   return ((raw % totalPositions) + totalPositions) % totalPositions;
 }
 
+function renderStagePreviewCard({ titleEl, boxEl, chordName, hidden, leftHanded, compact, width, height }) {
+  const info = getChordPositions(chordName);
+  const positions = info.positions;
+  const vIdx = getVoicingIndexForChord(chordName, positions.length);
+
+  if (titleEl) titleEl.textContent = chordName;
+  if (boxEl) {
+    boxEl.dataset.chord = chordName;
+    if (hidden) {
+      boxEl.title = 'Tap to peek at chord diagram';
+      boxEl.innerHTML = '<div class="practice-hidden-placeholder"><span class="practice-hidden-icon" aria-hidden="true">👁</span><span class="practice-hidden-text">Tap to peek</span></div>';
+    } else {
+      boxEl.title = pState.chordHideDiagram ? 'Tap to hide diagram' : 'Tap to view all voicings';
+      boxEl.innerHTML = positions.length
+        ? renderChordSvg(positions[vIdx], { compact, leftHanded, width, height })
+        : renderUnknownChordSvg(chordName, { compact, width, height });
+    }
+  }
+  return { positions, vIdx };
+}
+
 function renderChordStage() {
   const list = pState.chords;
   if (!list.length) return;
@@ -526,40 +550,35 @@ function renderChordStage() {
   const nextIdx = list.length > 1
     ? (((pState.displayNextIdx % list.length) + list.length) % list.length)
     : 0;
+  const thenIdx = list.length > 1
+    ? (((pState.displayThenIdx % list.length) + list.length) % list.length)
+    : 0;
+
   pState.displayCurrIdx = currIdx;
   pState.displayNextIdx = nextIdx;
+  pState.displayThenIdx = thenIdx;
 
   const currName = list[currIdx];
   const nextName = list[nextIdx];
+  const thenName = list[thenIdx];
   const leftHanded = Boolean(pState.getLeftHanded());
 
-  const currTitle = $('practiceCurrChordName');
-  const currBox = $('practiceCurrChordSvg');
-  const nextTitle = $('practiceNextChordName');
-  const nextBox = $('practiceNextChordSvg');
+  const hideCurr = pState.chordHideDiagram && !pState.peekCurrent;
+  const { positions: currPositions, vIdx: currVIdx } = renderStagePreviewCard({
+    titleEl: $('practiceCurrChordName'),
+    boxEl: $('practiceCurrChordSvg'),
+    chordName: currName,
+    hidden: hideCurr,
+    leftHanded,
+    compact: false,
+    width: 146,
+    height: 162
+  });
+
   const voicingNav = $('practiceCurrVoicingNav');
   const voicingCounter = $('practiceVoicingCounter');
   const btnPrev = $('btnPracticeVoicingPrev');
   const btnNext = $('btnPracticeVoicingNext');
-
-  const currInfo = getChordPositions(currName);
-  const currPositions = currInfo.positions;
-  const currVIdx = getVoicingIndexForChord(currName, currPositions.length);
-  const hideCurr = pState.chordHideDiagram && !pState.peekCurrent;
-
-  if (currTitle) currTitle.textContent = currName;
-  if (currBox) {
-    currBox.dataset.chord = currName;
-    if (hideCurr) {
-      currBox.title = 'Tap to peek at chord diagram';
-      currBox.innerHTML = '<div class="practice-hidden-placeholder"><span class="practice-hidden-icon" aria-hidden="true">👁</span><span class="practice-hidden-text">Tap to peek</span></div>';
-    } else {
-      currBox.title = pState.chordHideDiagram ? 'Tap to hide diagram' : 'Tap to view all voicings';
-      currBox.innerHTML = currPositions.length
-        ? renderChordSvg(currPositions[currVIdx], { compact: false, leftHanded, width: 146, height: 162 })
-        : renderUnknownChordSvg(currName, { compact: false, width: 146, height: 162 });
-    }
-  }
 
   if (voicingNav) {
     voicingNav.classList.toggle('hidden', hideCurr || currPositions.length === 0);
@@ -570,24 +589,27 @@ function renderChordStage() {
   if (btnPrev) btnPrev.disabled = currPositions.length <= 1;
   if (btnNext) btnNext.disabled = currPositions.length <= 1;
 
-  const nextInfo = getChordPositions(nextName);
-  const nextPositions = nextInfo.positions;
-  const nextVIdx = getVoicingIndexForChord(nextName, nextPositions.length);
-  const hideNext = pState.chordHideDiagram && !pState.peekNext;
+  renderStagePreviewCard({
+    titleEl: $('practiceNextChordName'),
+    boxEl: $('practiceNextChordSvg'),
+    chordName: nextName,
+    hidden: pState.chordHideDiagram && !pState.peekNext,
+    leftHanded,
+    compact: true,
+    width: 96,
+    height: 106
+  });
 
-  if (nextTitle) nextTitle.textContent = nextName;
-  if (nextBox) {
-    nextBox.dataset.chord = nextName;
-    if (hideNext) {
-      nextBox.title = 'Tap to peek at next chord diagram';
-      nextBox.innerHTML = '<div class="practice-hidden-placeholder"><span class="practice-hidden-icon" aria-hidden="true">👁</span><span class="practice-hidden-text">Tap to peek</span></div>';
-    } else {
-      nextBox.title = pState.chordHideDiagram ? 'Tap to hide diagram' : 'Tap to view all voicings';
-      nextBox.innerHTML = nextPositions.length
-        ? renderChordSvg(nextPositions[nextVIdx], { compact: true, leftHanded, width: 96, height: 106 })
-        : renderUnknownChordSvg(nextName, { compact: true, width: 96, height: 106 });
-    }
-  }
+  renderStagePreviewCard({
+    titleEl: $('practiceThenChordName'),
+    boxEl: $('practiceThenChordSvg'),
+    chordName: thenName,
+    hidden: pState.chordHideDiagram && !pState.peekThen,
+    leftHanded,
+    compact: true,
+    width: 96,
+    height: 106
+  });
 
   renderChordSequence();
 }
@@ -832,7 +854,7 @@ function scheduleCountInBeat(time, stepNum, totalSteps, drill) {
   pState.visualTimers.add(tId);
 }
 
-function scheduleChordStep(time, currIdx, nextIdx, beatIdx, subStep, strumSlotIdx, strumStrokeType) {
+function scheduleChordStep(time, currIdx, nextIdx, thenIdx, beatIdx, subStep, strumSlotIdx, strumStrokeType) {
   const ctx = pState.audioCtx;
   if (!ctx) return;
 
@@ -872,8 +894,10 @@ function scheduleChordStep(time, currIdx, nextIdx, beatIdx, subStep, strumSlotId
         }
         pState.displayCurrIdx = currIdx;
         pState.displayNextIdx = nextIdx;
+        pState.displayThenIdx = thenIdx;
         pState.peekCurrent = false;
         pState.peekNext = false;
+        pState.peekThen = false;
         renderChordStage();
       }
       flashChordBeatDot(beatIdx);
@@ -958,6 +982,7 @@ function schedulerTick() {
           pState.nextStepTime,
           pState.schedCurrIdx,
           pState.schedNextIdx,
+          pState.schedThenIdx,
           pState.schedChordBeat,
           pState.schedSubStep,
           strumSlotIdx,
@@ -973,7 +998,8 @@ function schedulerTick() {
             pState.schedChordBeat = 0;
             const len = Math.max(1, pState.chords.length);
             pState.schedCurrIdx = pState.schedNextIdx % len;
-            pState.schedNextIdx = pickNextChordIdx(pState.schedCurrIdx, len, pState.chordShuffle);
+            pState.schedNextIdx = pState.schedThenIdx % len;
+            pState.schedThenIdx = pickNextChordIdx(pState.schedNextIdx, len, pState.chordShuffle);
           }
         }
       }
@@ -1004,12 +1030,15 @@ function resetChordOrderState() {
   const len = Math.max(1, pState.chords.length);
   pState.displayCurrIdx = 0;
   pState.displayNextIdx = pickNextChordIdx(0, len, pState.chordShuffle);
+  pState.displayThenIdx = pickNextChordIdx(pState.displayNextIdx, len, pState.chordShuffle);
   pState.schedCurrIdx = pState.displayCurrIdx;
   pState.schedNextIdx = pState.displayNextIdx;
+  pState.schedThenIdx = pState.displayThenIdx;
   pState.schedChordBeat = 0;
   pState.schedSubStep = 0;
   pState.peekCurrent = false;
   pState.peekNext = false;
+  pState.peekThen = false;
 }
 
 function resyncActiveDrill(drill) {
@@ -1262,8 +1291,13 @@ function transposePracticeSequence(semitones) {
 
 export function refreshPracticeView() {
   if (!pState.initialized) return;
-  if (pState.displayNextIdx === pState.displayCurrIdx && pState.chords.length > 1) {
-    pState.displayNextIdx = pickNextChordIdx(pState.displayCurrIdx, pState.chords.length, pState.chordShuffle);
+  if (pState.chords.length > 1) {
+    if (pState.displayNextIdx === pState.displayCurrIdx) {
+      pState.displayNextIdx = pickNextChordIdx(pState.displayCurrIdx, pState.chords.length, pState.chordShuffle);
+    }
+    if (pState.displayThenIdx === pState.displayNextIdx) {
+      pState.displayThenIdx = pickNextChordIdx(pState.displayNextIdx, pState.chords.length, pState.chordShuffle);
+    }
   }
   syncDrillTabsUI();
   syncControlsUI();
@@ -1442,13 +1476,14 @@ export function initPractice({ getLeftHanded, onStart, onStateChange, onWakeLock
     }
   });
 
-  // Tap or press Enter/Space on Now Playing / Up Next diagram (Peek when Hidden, Modal otherwise)
-  const bindStageBox = (el, isCurrent) => {
+  // Tap or press Enter/Space on Now Playing / Up Next / Then diagram (Peek when Hidden, Modal otherwise)
+  const bindStageBox = (el, slotKey) => {
     if (!el) return;
     const activate = () => {
       if (pState.chordHideDiagram) {
-        if (isCurrent) pState.peekCurrent = !pState.peekCurrent;
-        else pState.peekNext = !pState.peekNext;
+        if (slotKey === 'curr') pState.peekCurrent = !pState.peekCurrent;
+        else if (slotKey === 'next') pState.peekNext = !pState.peekNext;
+        else pState.peekThen = !pState.peekThen;
         renderChordStage();
         return;
       }
@@ -1462,8 +1497,9 @@ export function initPractice({ getLeftHanded, onStart, onStateChange, onWakeLock
       activate();
     });
   };
-  bindStageBox($('practiceCurrChordSvg'), true);
-  bindStageBox($('practiceNextChordSvg'), false);
+  bindStageBox($('practiceCurrChordSvg'), 'curr');
+  bindStageBox($('practiceNextChordSvg'), 'next');
+  bindStageBox($('practiceThenChordSvg'), 'then');
 
   // Voicing Switcher (< 1/4 >) on Now Playing
   const stepCurrentVoicing = delta => {
@@ -1552,6 +1588,7 @@ export function initPractice({ getLeftHanded, onStart, onStateChange, onWakeLock
     pState.chordShuffle = !pState.chordShuffle;
     if (!pState.running) {
       pState.displayNextIdx = pickNextChordIdx(pState.displayCurrIdx, pState.chords.length, pState.chordShuffle);
+      pState.displayThenIdx = pickNextChordIdx(pState.displayNextIdx, pState.chords.length, pState.chordShuffle);
       renderChordStage();
     } else if (pState.runningDrill === 'chords') {
       resyncActiveDrill('chords');
@@ -1565,6 +1602,7 @@ export function initPractice({ getLeftHanded, onStart, onStateChange, onWakeLock
     pState.chordHideDiagram = !pState.chordHideDiagram;
     pState.peekCurrent = false;
     pState.peekNext = false;
+    pState.peekThen = false;
     syncControlsUI();
     renderChordStage();
     savePracticePrefs();
