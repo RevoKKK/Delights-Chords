@@ -62,6 +62,7 @@ input[type="checkbox"]:focus-visible,
 input[type="range"]:focus-visible,
 .song-card:focus-visible,
 .chord-label:focus-visible,
+.bar-same[data-chord]:focus-visible,
 .chord-strip-card:focus-visible,
 .chord-lib-card:focus-visible,
 .chord-root-btn:focus-visible,
@@ -366,6 +367,11 @@ textarea,
   padding: 16px max(14px, var(--safe-right)) calc(var(--bottom-nav-height) + 26px + var(--safe-bottom)) max(14px, var(--safe-left));
 }
 
+.view {
+  min-width: 0;
+  width: 100%;
+}
+
 /* Bottom Navigation Bar (5 Tabs) */
 .bottom-nav {
   position: fixed;
@@ -517,6 +523,7 @@ textarea,
   color: var(--text-muted);
   transition: all 0.15s ease;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .chip-btn.active {
@@ -790,7 +797,7 @@ textarea,
 
 .chord-lib-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
 
@@ -803,8 +810,15 @@ textarea,
   flex-direction: column;
   align-items: center;
   gap: 4px;
+  min-width: 0;
   cursor: pointer;
   transition: border-color 0.15s ease, background 0.15s ease, transform 0.1s ease;
+}
+
+.chord-lib-card svg {
+  max-width: 100%;
+  height: auto;
+  display: block;
 }
 
 .chord-lib-card:active {
@@ -813,11 +827,19 @@ textarea,
 
 .chord-lib-card-head {
   width: 100%;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 4px;
   padding: 0 4px;
+}
+
+.chord-lib-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
 }
 
 .chord-lib-name {
@@ -828,6 +850,20 @@ textarea,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.chord-lib-degree {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 800;
+  color: var(--teal);
+  background: var(--teal-soft);
+  border: 1px solid rgba(20, 184, 166, 0.35);
+  border-radius: 5px;
+  padding: 1px 5px;
+  line-height: 1.15;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .chord-lib-shapes {
@@ -847,6 +883,8 @@ textarea,
   display: flex;
   flex-direction: column;
   gap: 12px;
+  width: 100%;
+  min-width: 0;
 }
 
 .practice-drill-tabs {
@@ -856,16 +894,23 @@ textarea,
 }
 
 .practice-card {
+  width: 100%;
+  min-width: 0;
   max-width: 600px;
   gap: 14px;
+  overflow: hidden;
 }
 
 .practice-presets-row {
   display: flex;
   gap: 6px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   overflow-x: auto;
   padding-bottom: 2px;
   scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
 }
 
 .practice-presets-row::-webkit-scrollbar {
@@ -880,12 +925,14 @@ textarea,
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 10px;
+  min-width: 0;
 }
 
 .practice-seq-row {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  min-width: 0;
 }
 
 .practice-seq-chip {
@@ -918,13 +965,22 @@ textarea,
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+}
+
+.practice-add-row .tap-custom-input {
+  flex: 1 1 110px;
+  min-width: 0;
+  max-width: 165px;
 }
 
 .practice-chord-stage {
   display: grid;
-  grid-template-columns: 1.25fr 1fr;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
   gap: 10px;
   align-items: stretch;
+  width: 100%;
+  min-width: 0;
 }
 
 .practice-chord-box {
@@ -937,6 +993,8 @@ textarea,
   align-items: center;
   justify-content: space-between;
   gap: 4px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .practice-chord-box.current {
@@ -953,18 +1011,26 @@ textarea,
 
 .practice-chord-title {
   font-family: var(--font-mono);
-  font-size: 1.55rem;
+  font-size: 1.5rem;
   font-weight: 800;
   color: var(--accent);
   line-height: 1.1;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .practice-chord-next-title {
   font-family: var(--font-mono);
-  font-size: 1.1rem;
+  font-size: 1.08rem;
   font-weight: 700;
   color: var(--teal);
   line-height: 1.1;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .practice-chord-svg {
@@ -973,23 +1039,41 @@ textarea,
   align-items: center;
   justify-content: center;
   border-radius: 8px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.practice-chord-svg svg {
+  max-width: 100%;
+  height: auto;
+  display: block;
 }
 
 .practice-controls-block {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
 }
 
 .practice-bpm-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  min-width: 0;
+}
+
+.practice-bpm-row .step-btn {
+  width: auto;
+  min-width: 34px;
+  padding: 0 6px;
+  font-size: 0.78rem;
 }
 
 .practice-bpm-row input[type="range"] {
-  flex: 1;
-  min-width: 60px;
+  flex: 1 1 auto;
+  min-width: 40px;
   accent-color: var(--accent);
   cursor: pointer;
 }
@@ -998,6 +1082,14 @@ textarea,
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.practice-toggles-group {
+  display: inline-flex;
+  align-items: center;
   gap: 12px;
   flex-wrap: wrap;
 }
@@ -1006,10 +1098,13 @@ textarea,
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 
 .practice-click-toggle {
   padding: 2px 0;
+  gap: 8px;
+  font-size: 0.85rem;
 }
 
 .practice-start-btn {
@@ -1027,6 +1122,12 @@ textarea,
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-width: 0;
+}
+
+.practice-strum-head .compact-select {
+  min-width: 0;
+  max-width: calc(100% - 68px);
 }
 
 .practice-strum-readout {
@@ -1039,10 +1140,19 @@ textarea,
   border-radius: 8px;
   padding: 6px 10px;
   text-align: center;
+  word-break: break-word;
+}
+
+.practice-strum-readout.is-countin {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: rgba(245, 158, 11, 0.45);
+  font-weight: 700;
 }
 
 .practice-strum-grid {
   width: 100%;
+  min-width: 0;
   overflow: hidden;
 }
 
@@ -1868,6 +1978,23 @@ textarea,
   font-size: 0.9em;
   font-weight: 700;
   color: var(--text-muted);
+  padding: 1px 4px;
+  border-radius: 4px;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.bar-same[data-chord] {
+  cursor: pointer;
+}
+
+.bar-same[data-chord]:active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.bar-same.audio-chord-active {
+  background: var(--teal);
+  color: #06211e;
 }
 
 .bar-beat {
@@ -2110,8 +2237,10 @@ textarea,
   justify-content: center;
 }
 
-/* Tool Views (Tuner & Metronome) */
+/* Tool Views (Tuner, Metronome & Practice Cards) */
 .tool-view-card {
+  width: 100%;
+  min-width: 0;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 14px;
@@ -2163,6 +2292,8 @@ textarea,
   flex-direction: column;
   align-items: center;
   gap: 10px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .tuner-readout-top {
@@ -2325,6 +2456,7 @@ textarea,
   align-items: flex-start;
   justify-content: center;
   gap: 2px;
+  max-width: 100%;
 }
 
 .headstock-pegs {
@@ -2509,6 +2641,7 @@ textarea,
   display: flex;
   justify-content: center;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
   min-height: 36px;
   padding: 4px 0;
@@ -3461,7 +3594,8 @@ textarea,
     border-color: var(--accent);
   }
 
-  .chord-label:not(.chord-nc):hover {
+  .chord-label:not(.chord-nc):hover,
+  .bar-same[data-chord]:hover {
     background: var(--accent-soft);
     color: var(--accent-hover);
   }
@@ -3553,7 +3687,7 @@ textarea,
 /* Responsive */
 @media (min-width: 480px) {
   .chord-lib-grid {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
@@ -3586,7 +3720,7 @@ textarea,
   }
 
   .practice-chord-stage {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 8px;
   }
 
@@ -3600,6 +3734,35 @@ textarea,
 }
 
 @media (max-width: 480px) {
+  .practice-card {
+    padding: 12px;
+    gap: 12px;
+  }
+
+  .practice-chord-box {
+    padding: 8px 6px;
+  }
+
+  .practice-chord-title {
+    font-size: 1.32rem;
+  }
+
+  .practice-chord-next-title {
+    font-size: 1rem;
+  }
+
+  .practice-chord-box.current .practice-chord-svg svg {
+    max-width: 124px;
+  }
+
+  .practice-chord-box.next .practice-chord-svg svg {
+    max-width: 88px;
+  }
+
+  .metro-beats-row {
+    gap: 7px;
+  }
+
   .perf-toolbar {
     padding: 2px 10px;
   }
@@ -3761,6 +3924,70 @@ textarea,
   }
 }
 
+@media (max-width: 360px) {
+  .app-main {
+    padding-left: max(10px, var(--safe-left));
+    padding-right: max(10px, var(--safe-right));
+  }
+
+  .practice-card {
+    padding: 10px;
+  }
+
+  .practice-chord-stage {
+    gap: 6px;
+  }
+
+  .practice-chord-box.current .practice-chord-svg svg {
+    max-width: 108px;
+  }
+
+  .practice-chord-box.next .practice-chord-svg svg {
+    max-width: 78px;
+  }
+
+  .practice-bpm-row .step-btn {
+    min-width: 30px;
+    padding: 0 4px;
+    font-size: 0.74rem;
+  }
+
+  .tuner-card {
+    padding: 10px;
+  }
+
+  .tuner-unified {
+    padding: 10px 8px;
+  }
+
+  .tuner-headstock-svg {
+    width: 134px;
+    height: 179px;
+  }
+
+  .headstock-pegs {
+    padding-top: 21px;
+    gap: 4px;
+  }
+
+  .tuner-peg-btn {
+    width: 48px;
+    height: 35px;
+    padding: 3px 4px;
+    border-radius: 8px;
+  }
+
+  .tuner-peg-note {
+    font-size: 0.84rem;
+  }
+
+  .tuner-peg-num {
+    width: 15px;
+    height: 15px;
+    font-size: 0.62rem;
+  }
+}
+
 @media (min-width: 768px) {
   .song-list {
     grid-template-columns: repeat(2, 1fr);
@@ -3771,7 +3998,7 @@ textarea,
   }
 
   .chord-lib-grid {
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
   .bottom-nav {

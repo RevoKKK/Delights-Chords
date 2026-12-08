@@ -286,6 +286,14 @@ function findInFullDb(root, rawSuffix, bass) {
     return { positions: exact.positions.map(normalizePosition), exactBass: !bass };
   }
 
+  // 2b. Graceful suspended fallback (e.g. Absus2sus4 omitted from guitar.json -> sus4/sus)
+  if (baseSuffix === 'sus2sus4') {
+    const susFallback = list.find(c => c.suffix === 'sus4') || list.find(c => c.suffix === 'sus');
+    if (susFallback && Array.isArray(susFallback.positions) && susFallback.positions.length) {
+      return { positions: susFallback.positions.map(normalizePosition), exactBass: false, simplified: true };
+    }
+  }
+
   // 3. Fallback to basic minor or major shape for unrecognized extensions
   const fallbackSuffix = isMinorSuffix(baseSuffix) ? 'minor' : 'major';
   const basicHit = list.find(c => c.suffix === fallbackSuffix);
@@ -454,11 +462,13 @@ export function getChordsLibraryList({
     return [...results, ...prefixMatches, ...containsMatches].slice(0, 60);
   }
 
-  // 2. Diatonic "In Key" family view
+  // 2. Diatonic "In Key" family view (supports both strings and { chord, degree } entries)
   if (category === 'inKey' && Array.isArray(keyChords)) {
     const seen = new Set();
     const list = [];
-    for (const chordName of keyChords) {
+    for (const entry of keyChords) {
+      const chordName = typeof entry === 'string' ? entry : entry?.chord;
+      const degree = typeof entry === 'object' && entry ? String(entry.degree || '') : '';
       const clean = String(chordName || '').trim();
       if (!clean || seen.has(clean)) continue;
       seen.add(clean);
@@ -468,6 +478,7 @@ export function getChordsLibraryList({
         name: clean,
         root,
         suffix: '',
+        degree,
         category: 'inKey',
         positions: hit.positions,
         voicingCount: hit.positions.length,

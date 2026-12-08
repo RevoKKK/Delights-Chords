@@ -29,6 +29,7 @@ const metroState = {
   volume: 0.8,
 
   audioCtx: null,
+  masterGain: null,
   timerId: null,
   nextNoteTime: 0,
   currentStep: 0, // 0 .. (beatsPerBar * subdiv - 1)
@@ -202,9 +203,21 @@ function updateToggleUI() {
   }
 }
 
+function releaseMasterGain() {
+  if (!metroState.masterGain) return;
+  try {
+    if (metroState.audioCtx) {
+      metroState.masterGain.gain.setValueAtTime(0, metroState.audioCtx.currentTime);
+    }
+    metroState.masterGain.disconnect();
+  } catch {}
+  metroState.masterGain = null;
+}
+
 function scheduleClickSound(time, stepIndex) {
   const ctx = metroState.audioCtx;
-  if (!ctx) return;
+  const dest = metroState.masterGain;
+  if (!ctx || !dest) return;
 
   const isMainBeat = stepIndex % metroState.subdiv === 0;
   const beatIdx = Math.floor(stepIndex / metroState.subdiv);
@@ -240,7 +253,7 @@ function scheduleClickSound(time, stepIndex) {
   gain.gain.linearRampToValueAtTime(Math.max(0.01, peak), time + 0.002);
   gain.gain.exponentialRampToValueAtTime(0.0001, time + duration);
 
-  osc.connect(gain).connect(ctx.destination);
+  osc.connect(gain).connect(dest);
   osc.start(time);
   osc.stop(time + duration + 0.008);
 
@@ -313,6 +326,12 @@ export function startMetronome() {
     metroState.audioCtx.resume().catch(() => {});
   }
 
+  releaseMasterGain();
+  const masterGain = metroState.audioCtx.createGain();
+  masterGain.gain.setValueAtTime(1, metroState.audioCtx.currentTime);
+  masterGain.connect(metroState.audioCtx.destination);
+  metroState.masterGain = masterGain;
+
   metroState.running = true;
   metroState.currentStep = 0;
   metroState.nextNoteTime = metroState.audioCtx.currentTime + 0.04;
@@ -334,6 +353,7 @@ export function stopMetronome() {
     metroState.timerId = null;
   }
   clearVisualDots();
+  releaseMasterGain();
 
   if (metroState.audioCtx && metroState.audioCtx.state === 'running') {
     metroState.audioCtx.suspend().catch(() => {});

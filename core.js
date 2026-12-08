@@ -4,6 +4,7 @@ import {
   transposeChord,
   transposeSongContent,
   getChordsForKey,
+  getChordsWithDegreesForKey,
   classifyDirective,
   renderSongHtml,
   renderStrummingStripHtml,
@@ -49,7 +50,8 @@ import {
   initPractice,
   stopPractice,
   isPracticeRunning,
-  refreshPracticeView
+  refreshPracticeView,
+  loadSongIntoPractice
 } from './practice.js';
 
 import {
@@ -62,7 +64,7 @@ import {
   getAudioScrollMode
 } from './audio-scroll.js';
 
-export const APP_VERSION = 'v0.0.8';
+export const APP_VERSION = 'v0.0.9';
 
 // ============================================================
 // 1. FIREBASE & GOOGLE IDENTITY CONFIG
@@ -91,6 +93,7 @@ const STORAGE_DIRTY_PREFS_KEY = 'delights_chords_dirty_prefs_v1';
 
 const VALID_STRUM_GRIDS = new Set(['auto', '8th', '16th', '3/4', '6/8']);
 const VALID_TIME_SIGS = new Set(['4/4', '3/4', '6/8', '2/4']);
+const EASY_OPEN_KEYS = new Set(['G', 'C', 'D', 'A', 'E', 'Am', 'Em', 'Dm']);
 
 const EDITOR_KEY_NORMALIZE = {
   'D#': 'Eb', 'G#': 'Ab', 'A#': 'Bb',
@@ -341,6 +344,23 @@ function hasAnyStrumming(song) {
 
 function hasPendingCloudSync() {
   return state.dirtyIds.size > 0 || state.deletedIds.size > 0 || state.dirtyPrefIds.size > 0;
+}
+
+function isSessionBusy() {
+  return isEditorDirty() ||
+    state.scrolling ||
+    Boolean(state.countdownTimer) ||
+    isAudioScrollRunning() ||
+    isTunerRunning() ||
+    isMetronomeRunning() ||
+    isPracticeRunning();
+}
+
+function applyPendingReloadIfIdle() {
+  if (!state.pendingAppReload || isSessionBusy()) return false;
+  state.pendingAppReload = false;
+  window.location.reload();
+  return true;
 }
 
 function promptSignIn(message = 'Sign in to use this feature') {
@@ -1614,6 +1634,9 @@ async function removeSong(songId, source = 'personal') {
 
     state.librarySongs = state.librarySongs.filter(s => s.id !== songId);
     saveLocalLibrary();
+    if (state.songPrefs[songId]) {
+      await saveUserSongPrefs(songId, {}, ['transposeOffset', 'capo', 'scrollSpeed', 'favorite']);
+    }
     updateAdminToolsUI();
     updateBottomNavUI();
     return;
@@ -1635,6 +1658,10 @@ async function removeSong(songId, source = 'personal') {
     } catch (e) {
       console.warn('Queued personal cloud delete:', e);
     }
+  }
+
+  if (state.songPrefs[songId]) {
+    await saveUserSongPrefs(songId, {}, ['transposeOffset', 'capo', 'scrollSpeed', 'favorite']);
   }
 }
 
@@ -1820,10 +1847,13 @@ function updateHeaderActions() {
   const onMainTab = isMainTabView(viewName);
   const isShared = viewName === 'song' && Boolean(state.sharedSong);
   const active = viewName === 'song' ? getActiveSong() : null;
+  const canPractice = viewName === 'song' && Boolean(active) && (
+    state.currentRenderedChords.length >= 2 || hasAnyStrumming(active)
+  );
   const editable = viewName === 'song' && canEditSong(active);
   const canCopyToLib = viewName === 'song' && isAdmin() && !isShared && Boolean(active && active.source === 'personal');
   const shareable = viewName === 'song' && !isShared && Boolean(active) && isSignedIn();
-  const hasMenuItems = editable || shareable || canCopyToLib;
+  const hasMenuItems = canPractice || editable || shareable || canCopyToLib;
 
   $('btnBack').classList.toggle('hidden', onMainTab);
   $('brandIcon').classList.toggle('hidden', !onMainTab);
@@ -1832,6 +1862,7 @@ function updateHeaderActions() {
   $('btnSaveSharedCopy').classList.toggle('hidden', !isShared);
 
   $('songMenuWrap').classList.toggle('hidden', !hasMenuItems);
+  $('btnPracticeSong').classList.toggle('hidden', !canPractice);
   $('btnEditSong').classList.toggle('hidden', !editable);
   $('btnShareSong').classList.toggle('hidden', !shareable);
   $('btnCopyToLibrary').classList.toggle('hidden', !canCopyToLib);
@@ -1845,7 +1876,7 @@ function setView(viewName, options = {}) {
   closeSongMenu();
 
   if (state.view === 'song' && viewName !== 'song') {
-    stopAutoScroll({ stopMetro: state.songBpmMetroActive });
+    stopAutoScroll({ stopMetro: state.songBpmMetroActive, allowReload: false });
   }
   if (state.view === 'tuner' && viewName !== 'tuner') {
     stopTuner();
@@ -1854,12 +1885,9 @@ function setView(viewName, options = {}) {
     stopPractice();
   }
 
-  if (state.view === 'editor' && viewName !== 'editor' && state.pendingAppReload) {
-    window.location.reload();
-    return;
-  }
-
   state.view = viewName;
+
+  if (applyPendingReloadIfIdle()) return;
 
   $('viewLibrary').classList.toggle('hidden', viewName !== 'library');
   $('viewSong').classList.toggle('hidden', viewName !== 'song');
@@ -2211,10 +2239,13 @@ function renderChordsLibrary() {
     btn.classList.toggle('active', !isSearching && btn.dataset.chordCat === state.chordLibCat);
   });
 
-  // Resolve Ab Minor -> G# Minor in In-Key mode for consistent sharp/flat diatonic spelling
-  const displayKeyRoot = (state.chordLibRoot === 'Ab' && state.chordLibKeyQual === 'minor')
-    ? 'G#'
-    : state.chordLibRoot;
+  // Resolve C# Major -> Db Major and Ab Minor -> G# Minor in In-Key mode for clean diatonic spelling
+  let displayKeyRoot = state.chordLibRoot;
+  if (state.chordLibRoot === 'C#' && state.chordLibKeyQual === 'major') {
+    displayKeyRoot = 'Db';
+  } else if (state.chordLibRoot === 'Ab' && state.chordLibKeyQual === 'minor') {
+    displayKeyRoot = 'G#';
+  }
 
   $('chordInKeyBar')?.classList.toggle('hidden', !inKeyMode);
   if (inKeyMode) {
@@ -2225,7 +2256,7 @@ function renderChordsLibrary() {
   }
 
   const keySymbol = displayKeyRoot + (state.chordLibKeyQual === 'minor' ? 'm' : '');
-  const keyChords = inKeyMode ? getChordsForKey(keySymbol, { includeDiminished: true }) : null;
+  const keyChords = inKeyMode ? getChordsWithDegreesForKey(keySymbol, { includeDiminished: true }) : null;
 
   const list = getChordsLibraryList({
     root: state.chordLibRoot,
@@ -2259,10 +2290,16 @@ function renderChordsLibrary() {
       ? renderChordSvg(item.positions[0], { compact: true, leftHanded, width: 92, height: 100 })
       : renderUnknownChordSvg(item.name, { compact: true, width: 92, height: 100 });
     const shapeLabel = item.voicingCount === 1 ? '1 shape' : `${item.voicingCount} shapes`;
+    const degreeHtml = item.degree
+      ? `<span class="chord-lib-degree" title="Scale degree ${escapeHtml(item.degree)}">${escapeHtml(item.degree)}</span>`
+      : '';
     return `
       <div class="chord-lib-card" role="button" tabindex="0" data-chord="${escapeHtml(item.name)}">
         <div class="chord-lib-card-head">
-          <span class="chord-lib-name">${escapeHtml(item.name)}</span>
+          <span class="chord-lib-title-group">
+            <span class="chord-lib-name">${escapeHtml(item.name)}</span>
+            ${degreeHtml}
+          </span>
           <span class="chord-lib-shapes">${shapeLabel}</span>
         </div>
         ${svg}
@@ -2319,10 +2356,11 @@ function updateCapoDropdownLabels(song) {
     }
 
     const shapeKey = transposeKey(song.key, state.viewTranspose - (fret - baseCapo));
+    const easyStar = EASY_OPEN_KEYS.has(shapeKey) ? ' ★' : '';
     if (fret === 0) {
-      opt.textContent = baseCapo > 0 ? `0 (${shapeKey})` : 'None';
+      opt.textContent = baseCapo > 0 ? `0 (${shapeKey})${easyStar}` : 'None';
     } else {
-      opt.textContent = `${fret} (${shapeKey})`;
+      opt.textContent = `${fret} (${shapeKey})${easyStar}`;
     }
   }
 }
@@ -2468,6 +2506,7 @@ function renderSongView(song, syncControls = true) {
 
   renderChordsUsedStrip(chords);
   updateSaveViewPrefsButton(song);
+  updateHeaderActions();
 
   if (isAudioScrollRunning()) {
     refreshAudioScrollTargets($('songBody'), getAudioPitchOffset());
@@ -2745,7 +2784,7 @@ async function toggleAutoScroll() {
   }, 1000);
 }
 
-function stopAutoScroll({ stopMetro = false } = {}) {
+function stopAutoScroll({ stopMetro = false, allowReload = true } = {}) {
   if (lyricSyncTimer) {
     clearTimeout(lyricSyncTimer);
     lyricSyncTimer = null;
@@ -2769,6 +2808,10 @@ function stopAutoScroll({ stopMetro = false } = {}) {
 
   if (stopMetro && isMetronomeRunning()) {
     stopMetronome();
+  }
+
+  if (allowReload) {
+    applyPendingReloadIfIdle();
   }
 }
 
@@ -3056,7 +3099,7 @@ function applyArticulationAtCursor(textarea, suffix) {
 // --- Tap-to-Place Chord Mode (Word + Syllable, Directives, Inline Bars, Scroll-Safe & Undo/Redo) ---
 function tokenizeLyricLineForTap(line, granularity = 'word') {
   const tokens = [];
-  const re = /\[([^\]]+)\]|(:\|:|\|:|:\||\|\||\|)|(\s+|[^\s\[\]|]+(?::(?!\|)[^\s\[\]|]*)*)/g;
+  const re = /\[([^\]]+)\]|(:\|:|\|:|:\||\|\||\|)|(\s+|(?:[^\s\[\]|:]+|:(?!\|))+)/g;
   let pendingChord = '';
   let m;
 
@@ -3640,6 +3683,38 @@ function bindEvents() {
     toggleSongMenu();
   });
 
+  $('btnPracticeSong').addEventListener('click', () => {
+    closeSongMenu();
+    const song = getActiveSong();
+    if (!song) return;
+
+    const res = loadSongIntoPractice({
+      chords: state.currentRenderedChords,
+      strumming: song.strumming,
+      strumGrid: song.strumGrid,
+      timeSig: song.timeSig || '4/4',
+      bpm: song.bpm
+    });
+
+    if (!res.loadedChords && !res.loadedStrum) {
+      showToast('This song needs at least 2 chords or a strumming pattern to practice');
+      return;
+    }
+
+    stopAutoScroll({ stopMetro: state.songBpmMetroActive, allowReload: false });
+    state.chordsMode = 'practice';
+    state.historyDepth = 0;
+    navigateToMainTab('chords');
+
+    if (res.loadedChords && res.loadedStrum) {
+      showToast(`Loaded "${song.title}" chords & strumming into Practice`);
+    } else if (res.loadedChords) {
+      showToast(`Loaded "${song.title}" chords into Practice`);
+    } else {
+      showToast(`Loaded "${song.title}" strumming into Practice`);
+    }
+  });
+
   $('btnEditSong').addEventListener('click', () => {
     closeSongMenu();
     const song = getActiveSong();
@@ -3869,7 +3944,7 @@ function bindEvents() {
         state.songBpmMetroActive = false;
         syncSongBpmChipUI();
       } else {
-        if (isAudioScrollRunning()) stopAutoScroll();
+        if (isAudioScrollRunning()) stopAutoScroll({ allowReload: false });
         stopPractice();
         const activeSong = getActiveSong();
         setMetronomeTimeSig(activeSong?.timeSig || '4/4');
@@ -3886,7 +3961,7 @@ function bindEvents() {
       blurEl(tuningBtn);
       const presetKey = tuningBtn.dataset.openTuning;
       if (!presetKey || !TUNING_PRESETS[presetKey]) return;
-      stopAutoScroll({ stopMetro: state.songBpmMetroActive });
+      stopAutoScroll({ stopMetro: state.songBpmMetroActive, allowReload: false });
       setTunerPreset(presetKey, { silent: true });
       state.historyDepth = 0;
       navigateToMainTab('tuner');
@@ -4183,7 +4258,7 @@ function bindEvents() {
     blurEl(e.currentTarget);
     const nextMode = e.target.value;
     if (state.scrolling || state.countdownTimer || isAudioScrollRunning()) {
-      stopAutoScroll();
+      stopAutoScroll({ allowReload: false });
     }
     state.scrollMode = nextMode;
     updateScrollButton(false);
@@ -4670,10 +4745,7 @@ function bindEvents() {
       state.activeSource = targetDest;
       showToast(existing ? 'Song updated' : 'Added to My Songs');
 
-      if (state.pendingAppReload) {
-        window.location.reload();
-        return;
-      }
+      if (applyPendingReloadIfIdle()) return;
 
       if (existing && state.historyDepth > 0) {
         state.openSongAfterPop = saved;
@@ -5019,7 +5091,7 @@ function bindEvents() {
     if (document.visibilityState === 'hidden') {
       if (isTunerRunning()) stopTuner();
       if (state.scrolling || state.countdownTimer || isAudioScrollRunning()) {
-        stopAutoScroll({ stopMetro: false });
+        stopAutoScroll({ stopMetro: false, allowReload: false });
       }
       if (isMetronomeRunning()) {
         stopMetronome();
@@ -5031,6 +5103,7 @@ function bindEvents() {
     }
 
     if (document.visibilityState === 'visible') {
+      if (applyPendingReloadIfIdle()) return;
       if (state.wakeLockHolders.size > 0) syncWakeLock();
       if (navigator.onLine) {
         state.swRegistration?.update?.().catch(() => {});
@@ -5081,9 +5154,9 @@ function registerServiceWorker() {
 
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!hadController || reloading) return;
-    if (isEditorDirty()) {
+    if (isSessionBusy()) {
       state.pendingAppReload = true;
-      showToast('Update ready — will apply automatically after you save');
+      showToast('Update ready — will apply once you pause or finish');
       return;
     }
     reloading = true;
@@ -5137,6 +5210,7 @@ async function init() {
         stopPractice();
       }
       setWakeLockHolder('tuner', active);
+      if (!active) applyPendingReloadIfIdle();
     }
   });
 
@@ -5144,13 +5218,16 @@ async function init() {
     onWakeLockChange: active => {
       if (active) {
         if (isTunerRunning()) stopTuner();
-        if (isAudioScrollRunning()) stopAutoScroll();
+        if (isAudioScrollRunning()) stopAutoScroll({ allowReload: false });
         stopPractice();
       }
       setWakeLockHolder('metronome', active);
     },
     onStateChange: ({ running }) => {
-      if (!running) state.songBpmMetroActive = false;
+      if (!running) {
+        state.songBpmMetroActive = false;
+        applyPendingReloadIfIdle();
+      }
       syncSongBpmChipUI();
     }
   });
@@ -5160,7 +5237,10 @@ async function init() {
     onStart: () => {
       if (isTunerRunning()) stopTuner();
       if (isMetronomeRunning()) stopMetronome();
-      if (isAudioScrollRunning()) stopAutoScroll();
+      if (isAudioScrollRunning()) stopAutoScroll({ allowReload: false });
+    },
+    onStateChange: ({ running }) => {
+      if (!running) applyPendingReloadIfIdle();
     },
     onWakeLockChange: active => setWakeLockHolder('practice', active),
     onToast: showToast,

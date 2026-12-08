@@ -2,6 +2,9 @@ import {
   isPlayableChord,
   cycleStrumSlot,
   remapStrumSteps,
+  resolveStrumGrid,
+  parseStrumSteps,
+  serializeStrumSteps,
   getStrumPlaybackInfo,
   renderPracticeStrumGridHtml
 } from './parser.js';
@@ -53,23 +56,31 @@ const pState = {
   running: false,
   runningDrill: null,
 
-  // Chord Transitions state
+  // Chord Transitions state (display index kept separate from audio scheduler index)
   chords: ['G', 'C', 'D', 'Em'],
   chordBpm: 70,
   beatsPerChord: 4,
   chordClick: true,
-  chordIdx: 0,
-  chordBeat: 0,
+  chordCountIn: false,
+  displayChordIdx: 0,
+  schedChordIdx: 0,
+  schedChordBeat: 0,
 
   // Strumming Grooves state
   strumGrid: '8th',
   strumPattern: 'D- DU -U DU',
   strumBpm: 85,
   strumClick: true,
-  strumSlotIdx: 0,
+  strumCountIn: false,
+  schedStrumSlotIdx: 0,
+
+  // Count-in scheduler state
+  countInStep: 0,
+  countInTotal: 0,
 
   // Audio & visual scheduler
   audioCtx: null,
+  masterGain: null,
   timerId: null,
   nextStepTime: 0,
   visualTimers: new Set(),
@@ -79,6 +90,7 @@ const pState = {
   // Callbacks from core.js
   getLeftHanded: () => false,
   onStart: () => {},
+  onStateChange: () => {},
   onWakeLockChange: () => {},
   onToast: () => {},
   onOpenChord: () => {}
@@ -99,6 +111,7 @@ function loadPracticePrefs() {
       pState.beatsPerChord = Number(saved.beatsPerChord);
     }
     if (typeof saved.chordClick === 'boolean') pState.chordClick = saved.chordClick;
+    if (typeof saved.chordCountIn === 'boolean') pState.chordCountIn = saved.chordCountIn;
 
     if (['8th', '16th', '3/4', '6/8'].includes(saved.strumGrid)) pState.strumGrid = saved.strumGrid;
     if (typeof saved.strumPattern === 'string' && saved.strumPattern.trim()) {
@@ -106,6 +119,7 @@ function loadPracticePrefs() {
     }
     if (saved.strumBpm) pState.strumBpm = clampBpm(saved.strumBpm);
     if (typeof saved.strumClick === 'boolean') pState.strumClick = saved.strumClick;
+    if (typeof saved.strumCountIn === 'boolean') pState.strumCountIn = saved.strumCountIn;
   } catch {}
 }
 
@@ -117,10 +131,12 @@ function savePracticePrefs() {
       chordBpm: pState.chordBpm,
       beatsPerChord: pState.beatsPerChord,
       chordClick: pState.chordClick,
+      chordCountIn: pState.chordCountIn,
       strumGrid: pState.strumGrid,
       strumPattern: pState.strumPattern,
       strumBpm: pState.strumBpm,
-      strumClick: pState.strumClick
+      strumClick: pState.strumClick,
+      strumCountIn: pState.strumCountIn
     }));
   } catch {}
 }
@@ -128,6 +144,48 @@ function savePracticePrefs() {
 function clearVisualTimers() {
   for (const t of pState.visualTimers) clearTimeout(t);
   pState.visualTimers.clear();
+}
+
+function releaseMasterGain() {
+  if (!pState.masterGain) return;
+  try {
+    if (pState.audioCtx) {
+      pState.masterGain.gain.setValueAtTime(0, pState.audioCtx.currentTime);
+    }
+    pState.masterGain.disconnect();
+  } catch {}
+  pState.masterGain = null;
+}
+
+function createMasterGain() {
+  if (!pState.audioCtx) return null;
+  releaseMasterGain();
+  const gain = pState.audioCtx.createGain();
+  gain.gain.setValueAtTime(1, pState.audioCtx.currentTime);
+  gain.connect(pState.audioCtx.destination);
+  pState.masterGain = gain;
+  return gain;
+}
+
+function setChordReadout(text = '', isCountIn = false) {
+  const el = $('practiceChordReadout');
+  if (!el) return;
+  if (!text) {
+    el.textContent = '';
+    el.classList.add('hidden');
+    el.classList.remove('is-countin');
+    return;
+  }
+  el.textContent = text;
+  el.classList.remove('hidden');
+  el.classList.toggle('is-countin', isCountIn);
+}
+
+function setStrumReadout(text, isCountIn = false) {
+  const el = $('practiceStrumBeatReadout');
+  if (!el) return;
+  el.textContent = text;
+  el.classList.toggle('is-countin', isCountIn);
 }
 
 function renderChordPresets() {
@@ -144,8 +202,9 @@ function renderChordSequence() {
   const row = $('practiceChordSeq');
   if (!row) return;
   const canRemove = pState.chords.length > 2;
+  const inCountIn = pState.running && pState.runningDrill === 'chords' && pState.countInStep < pState.countInTotal;
   row.innerHTML = pState.chords.map((c, idx) => {
-    const isCurrent = pState.running && pState.runningDrill === 'chords' && idx === pState.chordIdx;
+    const isCurrent = pState.running && pState.runningDrill === 'chords' && !inCountIn && idx === pState.displayChordIdx;
     const removeTag = canRemove ? ' <span class="practice-seq-x" aria-hidden="true">✕</span>' : '';
     return `<button type="button" class="practice-seq-chip${isCurrent ? ' active' : ''}" data-remove-chord-idx="${idx}" title="${canRemove ? 'Tap to remove chord' : 'Minimum 2 chords'}">${escapeHtml(c)}${removeTag}</button>`;
   }).join('');
@@ -159,6 +218,13 @@ function renderChordBeatDots() {
     dots.push(`<span class="metro-beat-dot${i === 0 ? ' accent-beat' : ''}" data-pbeat="${i}"></span>`);
   }
   row.innerHTML = dots.join('');
+  pState.lastActiveDotIdx = -1;
+}
+
+function clearChordBeatDots() {
+  const row = $('practiceChordBeatsRow');
+  if (!row) return;
+  Array.from(row.children).forEach(d => d.classList.remove('active'));
   pState.lastActiveDotIdx = -1;
 }
 
@@ -179,7 +245,7 @@ function flashChordBeatDot(beatIdx) {
 function renderChordStage() {
   const list = pState.chords;
   if (!list.length) return;
-  const currIdx = ((pState.chordIdx % list.length) + list.length) % list.length;
+  const currIdx = ((pState.displayChordIdx % list.length) + list.length) % list.length;
   const nextIdx = (currIdx + 1) % list.length;
   const currName = list[currIdx];
   const nextName = list[nextIdx];
@@ -227,6 +293,14 @@ function renderStrumGrid() {
   pState.lastActiveSlotIdx = -1;
 }
 
+function clearStrumPlayhead() {
+  const grid = $('practiceStrumGrid');
+  if (grid) {
+    grid.querySelectorAll('.playhead-active').forEach(el => el.classList.remove('playhead-active'));
+  }
+  pState.lastActiveSlotIdx = -1;
+}
+
 function flashStrumSlot(slotIdx, label, strokeType) {
   if (document.hidden) return;
   const box = $('practiceStrumGrid');
@@ -240,11 +314,8 @@ function flashStrumSlot(slotIdx, label, strokeType) {
     pState.lastActiveSlotIdx = slotIdx;
   }
 
-  const readout = $('practiceStrumBeatReadout');
-  if (readout) {
-    const strokeLabels = { down: 'Down ↓', up: 'Up ↑', mute: 'Mute ✕', rest: 'Rest ·' };
-    readout.textContent = `Beat ${label} • ${strokeLabels[strokeType] || 'Rest ·'}`;
-  }
+  const strokeLabels = { down: 'Down ↓', up: 'Up ↑', mute: 'Mute ✕', rest: 'Rest ·' };
+  setStrumReadout(`Beat ${label} • ${strokeLabels[strokeType] || 'Rest ·'}`, false);
 }
 
 function syncDrillTabsUI() {
@@ -263,11 +334,13 @@ function syncControlsUI() {
   if ($('practiceChordBpmSlider')) $('practiceChordBpmSlider').value = String(pState.chordBpm);
   if ($('practiceBeatsPerChord')) $('practiceBeatsPerChord').value = String(pState.beatsPerChord);
   if ($('practiceChordClickToggle')) $('practiceChordClickToggle').checked = pState.chordClick;
+  if ($('practiceChordCountInToggle')) $('practiceChordCountInToggle').checked = pState.chordCountIn;
 
   if ($('practiceStrumBpmVal')) $('practiceStrumBpmVal').textContent = String(pState.strumBpm);
   if ($('practiceStrumBpmSlider')) $('practiceStrumBpmSlider').value = String(pState.strumBpm);
   if ($('practiceStrumGridSelect')) $('practiceStrumGridSelect').value = pState.strumGrid;
   if ($('practiceStrumClickToggle')) $('practiceStrumClickToggle').checked = pState.strumClick;
+  if ($('practiceStrumCountInToggle')) $('practiceStrumCountInToggle').checked = pState.strumCountIn;
 
   updateToggleButtonsUI();
 }
@@ -288,14 +361,15 @@ function updateToggleButtonsUI() {
   }
 
   if (!pState.running) {
-    const readout = $('practiceStrumBeatReadout');
-    if (readout) readout.textContent = 'Tap any beat slot to customize • Press Start';
+    setChordReadout('', false);
+    setStrumReadout('Tap any beat slot to customize • Press Start', false);
   }
 }
 
 function scheduleTone(time, { freq = 880, peak = 0.55, duration = 0.04, type = 'sine' } = {}) {
   const ctx = pState.audioCtx;
-  if (!ctx) return;
+  const dest = pState.masterGain;
+  if (!ctx || !dest) return;
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
 
@@ -307,9 +381,42 @@ function scheduleTone(time, { freq = 880, peak = 0.55, duration = 0.04, type = '
   gain.gain.linearRampToValueAtTime(Math.max(0.01, peak), time + 0.002);
   gain.gain.exponentialRampToValueAtTime(0.0001, time + duration);
 
-  osc.connect(gain).connect(ctx.destination);
+  osc.connect(gain).connect(dest);
   osc.start(time);
   osc.stop(time + duration + 0.008);
+}
+
+function scheduleCountInBeat(time, stepNum, totalSteps, drill) {
+  const ctx = pState.audioCtx;
+  if (!ctx) return;
+
+  const clickEnabled = drill === 'chords' ? pState.chordClick : pState.strumClick;
+  if (clickEnabled) {
+    const isFirst = stepNum === 1;
+    const is68Mid = drill === 'strum' && pState.strumGrid === '6/8' && stepNum === 4;
+    scheduleTone(time, {
+      freq: isFirst ? 1560 : (is68Mid ? 1240 : 1040),
+      peak: isFirst ? 0.72 : 0.52,
+      duration: 0.036,
+      type: 'triangle'
+    });
+  }
+
+  const delayMs = Math.max(0, (time - ctx.currentTime) * 1000);
+  const tId = setTimeout(() => {
+    pState.visualTimers.delete(tId);
+    if (!pState.running || pState.runningDrill !== drill) return;
+
+    if (drill === 'chords') {
+      const firstChord = pState.chords[0] || '';
+      setChordReadout(`Count-In: ${stepNum} / ${totalSteps} • Ready: ${firstChord}`, true);
+      flashChordBeatDot((stepNum - 1) % pState.beatsPerChord);
+    } else {
+      clearStrumPlayhead();
+      setStrumReadout(`Count-In: ${stepNum} / ${totalSteps} • Get Ready`, true);
+    }
+  }, delayMs);
+  pState.visualTimers.add(tId);
 }
 
 function scheduleChordStep(time, chordIdx, beatIdx) {
@@ -330,8 +437,9 @@ function scheduleChordStep(time, chordIdx, beatIdx) {
   const tId = setTimeout(() => {
     pState.visualTimers.delete(tId);
     if (!pState.running || pState.runningDrill !== 'chords') return;
+    setChordReadout('', false);
     if (beatIdx === 0) {
-      pState.chordIdx = chordIdx;
+      pState.displayChordIdx = chordIdx;
       renderChordStage();
     }
     flashChordBeatDot(beatIdx);
@@ -383,27 +491,74 @@ function schedulerTick() {
   let scheduled = 0;
   if (pState.runningDrill === 'chords') {
     while (pState.nextStepTime < now + lookaheadSec && scheduled < 8) {
-      scheduleChordStep(pState.nextStepTime, pState.chordIdx, pState.chordBeat);
-      pState.nextStepTime += 60.0 / pState.chordBpm;
-      pState.chordBeat++;
-      if (pState.chordBeat >= pState.beatsPerChord) {
-        pState.chordBeat = 0;
-        pState.chordIdx = (pState.chordIdx + 1) % Math.max(1, pState.chords.length);
+      if (pState.countInStep < pState.countInTotal) {
+        pState.countInStep++;
+        scheduleCountInBeat(pState.nextStepTime, pState.countInStep, pState.countInTotal, 'chords');
+        pState.nextStepTime += 60.0 / pState.chordBpm;
+      } else {
+        scheduleChordStep(pState.nextStepTime, pState.schedChordIdx, pState.schedChordBeat);
+        pState.nextStepTime += 60.0 / pState.chordBpm;
+        pState.schedChordBeat++;
+        if (pState.schedChordBeat >= pState.beatsPerChord) {
+          pState.schedChordBeat = 0;
+          pState.schedChordIdx = (pState.schedChordIdx + 1) % Math.max(1, pState.chords.length);
+        }
       }
       scheduled++;
     }
   } else if (pState.runningDrill === 'strum') {
     const info = getStrumPlaybackInfo(pState.strumPattern, pState.strumGrid);
     const stepDur = (60.0 / pState.strumBpm) / info.slotsPerBeat;
+    const countInDur = info.grid === '6/8' ? stepDur : (60.0 / pState.strumBpm);
 
     while (pState.nextStepTime < now + lookaheadSec && scheduled < 8) {
-      const idx = pState.strumSlotIdx % info.totalSlots;
-      scheduleStrumStep(pState.nextStepTime, idx, info);
-      pState.nextStepTime += stepDur;
-      pState.strumSlotIdx = (idx + 1) % info.totalSlots;
+      if (pState.countInStep < pState.countInTotal) {
+        pState.countInStep++;
+        scheduleCountInBeat(pState.nextStepTime, pState.countInStep, pState.countInTotal, 'strum');
+        pState.nextStepTime += countInDur;
+      } else {
+        const idx = pState.schedStrumSlotIdx % info.totalSlots;
+        scheduleStrumStep(pState.nextStepTime, idx, info);
+        pState.nextStepTime += stepDur;
+        pState.schedStrumSlotIdx = (idx + 1) % info.totalSlots;
+      }
       scheduled++;
     }
   }
+}
+
+function resyncActiveDrill(drill) {
+  if (!pState.running || pState.runningDrill !== drill || !pState.audioCtx) return;
+
+  clearVisualTimers();
+  createMasterGain();
+  pState.countInStep = 0;
+  pState.countInTotal = 0;
+  pState.nextStepTime = pState.audioCtx.currentTime + 0.05;
+
+  if (drill === 'chords') {
+    pState.displayChordIdx = 0;
+    pState.schedChordIdx = 0;
+    pState.schedChordBeat = 0;
+    clearChordBeatDots();
+    setChordReadout('', false);
+    renderChordStage();
+  } else {
+    pState.schedStrumSlotIdx = 0;
+    clearStrumPlayhead();
+  }
+
+  schedulerTick();
+}
+
+function getCountInBeats(drill) {
+  if (drill === 'chords') {
+    return pState.chordCountIn ? 4 : 0;
+  }
+  if (!pState.strumCountIn) return 0;
+  if (pState.strumGrid === '3/4') return 3;
+  if (pState.strumGrid === '6/8') return 6;
+  return 4;
 }
 
 function startPractice(drill) {
@@ -421,20 +576,28 @@ function startPractice(drill) {
     pState.audioCtx.resume().catch(() => {});
   }
 
+  createMasterGain();
+
   pState.running = true;
   pState.runningDrill = drill;
+  pState.countInStep = 0;
+  pState.countInTotal = getCountInBeats(drill);
   pState.nextStepTime = pState.audioCtx.currentTime + 0.04;
 
   if (drill === 'chords') {
-    pState.chordIdx = 0;
-    pState.chordBeat = 0;
+    pState.displayChordIdx = 0;
+    pState.schedChordIdx = 0;
+    pState.schedChordBeat = 0;
+    clearChordBeatDots();
     renderChordStage();
   } else {
-    pState.strumSlotIdx = 0;
+    pState.schedStrumSlotIdx = 0;
+    clearStrumPlayhead();
   }
 
   updateToggleButtonsUI();
   pState.onWakeLockChange(true);
+  pState.onStateChange({ running: true, drill });
   schedulerTick();
   pState.timerId = setInterval(schedulerTick, 25);
   return true;
@@ -444,24 +607,17 @@ export function stopPractice() {
   if (!pState.running) return;
   pState.running = false;
   pState.runningDrill = null;
+  pState.countInStep = 0;
+  pState.countInTotal = 0;
 
   if (pState.timerId) {
     clearInterval(pState.timerId);
     pState.timerId = null;
   }
   clearVisualTimers();
-
-  const row = $('practiceChordBeatsRow');
-  if (row) {
-    Array.from(row.children).forEach(d => d.classList.remove('active'));
-  }
-  pState.lastActiveDotIdx = -1;
-
-  const grid = $('practiceStrumGrid');
-  if (grid) {
-    grid.querySelectorAll('.playhead-active').forEach(el => el.classList.remove('playhead-active'));
-  }
-  pState.lastActiveSlotIdx = -1;
+  releaseMasterGain();
+  clearChordBeatDots();
+  clearStrumPlayhead();
 
   if (pState.audioCtx && pState.audioCtx.state === 'running') {
     pState.audioCtx.suspend().catch(() => {});
@@ -470,10 +626,77 @@ export function stopPractice() {
   renderChordSequence();
   updateToggleButtonsUI();
   pState.onWakeLockChange(false);
+  pState.onStateChange({ running: false, drill: null });
 }
 
 export function isPracticeRunning() {
   return pState.running;
+}
+
+export function loadSongIntoPractice({
+  chords = [],
+  strumming = '',
+  strumGrid = 'auto',
+  timeSig = '4/4',
+  bpm = null
+} = {}) {
+  stopPractice();
+
+  let loadedChords = false;
+  let loadedStrum = false;
+
+  const uniqueChords = [];
+  const seen = new Set();
+  for (const raw of chords) {
+    const c = String(raw || '').trim();
+    if (!c || seen.has(c) || !isPlayableChord(c)) continue;
+    seen.add(c);
+    uniqueChords.push(c);
+    if (uniqueChords.length >= 8) break;
+  }
+
+  if (uniqueChords.length >= 2) {
+    pState.chords = uniqueChords;
+    pState.displayChordIdx = 0;
+    pState.schedChordIdx = 0;
+    pState.schedChordBeat = 0;
+    if (Number.isFinite(Number(bpm)) && Number(bpm) > 0) {
+      pState.chordBpm = clampBpm(bpm);
+    }
+    loadedChords = true;
+  }
+
+  const rawStrum = String(strumming || '').trim();
+  if (rawStrum) {
+    const resolved = resolveStrumGrid(strumGrid, timeSig);
+    const parsedCodes = parseStrumSteps(rawStrum, resolved, false, timeSig);
+    if (parsedCodes && parsedCodes.some(c => c !== '-')) {
+      const targetGrid = ['8th', '16th', '3/4', '6/8'].includes(resolved)
+        ? resolved
+        : (parsedCodes.length > 8 ? '16th' : '8th');
+      const normalizedCodes = parseStrumSteps(rawStrum, targetGrid, false, timeSig);
+      const serialized = serializeStrumSteps(normalizedCodes, targetGrid, null, timeSig);
+      if (serialized) {
+        pState.strumGrid = targetGrid;
+        pState.strumPattern = serialized;
+        pState.schedStrumSlotIdx = 0;
+        if (Number.isFinite(Number(bpm)) && Number(bpm) > 0) {
+          pState.strumBpm = clampBpm(bpm);
+        }
+        loadedStrum = true;
+      }
+    }
+  }
+
+  if (loadedChords) {
+    pState.drill = 'chords';
+  } else if (loadedStrum) {
+    pState.drill = 'strum';
+  }
+
+  savePracticePrefs();
+  refreshPracticeView();
+  return { loadedChords, loadedStrum, drill: pState.drill };
 }
 
 export function refreshPracticeView() {
@@ -487,9 +710,10 @@ export function refreshPracticeView() {
   renderStrumGrid();
 }
 
-export function initPractice({ getLeftHanded, onStart, onWakeLockChange, onToast, onOpenChord } = {}) {
+export function initPractice({ getLeftHanded, onStart, onStateChange, onWakeLockChange, onToast, onOpenChord } = {}) {
   if (getLeftHanded) pState.getLeftHanded = getLeftHanded;
   if (onStart) pState.onStart = onStart;
+  if (onStateChange) pState.onStateChange = onStateChange;
   if (onWakeLockChange) pState.onWakeLockChange = onWakeLockChange;
   if (onToast) pState.onToast = onToast;
   if (onOpenChord) pState.onOpenChord = onOpenChord;
@@ -521,12 +745,14 @@ export function initPractice({ getLeftHanded, onStart, onWakeLockChange, onToast
     if (!preset) return;
     pState.chords = [...preset.chords];
     pState.chordBpm = preset.bpm;
-    pState.chordIdx = 0;
-    pState.chordBeat = 0;
+    pState.displayChordIdx = 0;
+    pState.schedChordIdx = 0;
+    pState.schedChordBeat = 0;
     savePracticePrefs();
     syncControlsUI();
     renderChordPresets();
     renderChordStage();
+    resyncActiveDrill('chords');
   });
 
   // Remove chord from sequence
@@ -541,10 +767,13 @@ export function initPractice({ getLeftHanded, onStart, onWakeLockChange, onToast
     const idx = Number(btn.dataset.removeChordIdx);
     if (idx < 0 || idx >= pState.chords.length) return;
     pState.chords.splice(idx, 1);
-    pState.chordIdx = 0;
+    pState.displayChordIdx = 0;
+    pState.schedChordIdx = 0;
+    pState.schedChordBeat = 0;
     savePracticePrefs();
     renderChordPresets();
     renderChordStage();
+    resyncActiveDrill('chords');
   });
 
   // Add custom chord to sequence
@@ -566,6 +795,7 @@ export function initPractice({ getLeftHanded, onStart, onWakeLockChange, onToast
     savePracticePrefs();
     renderChordPresets();
     renderChordStage();
+    resyncActiveDrill('chords');
   };
 
   $('btnPracticeAddChord')?.addEventListener('click', e => {
@@ -579,15 +809,22 @@ export function initPractice({ getLeftHanded, onStart, onWakeLockChange, onToast
     }
   });
 
-  // Tap Current or Next chord diagram to inspect all voicings
-  $('practiceCurrChordSvg')?.addEventListener('click', e => {
-    const name = e.currentTarget.dataset.chord;
-    if (name) pState.onOpenChord(name);
-  });
-  $('practiceNextChordSvg')?.addEventListener('click', e => {
-    const name = e.currentTarget.dataset.chord;
-    if (name) pState.onOpenChord(name);
-  });
+  // Tap or press Enter/Space on Current or Next chord diagram to inspect all voicings
+  const bindChordPreviewOpen = el => {
+    if (!el) return;
+    el.addEventListener('click', () => {
+      const name = el.dataset.chord;
+      if (name) pState.onOpenChord(name);
+    });
+    el.addEventListener('keydown', e => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      const name = el.dataset.chord;
+      if (name) pState.onOpenChord(name);
+    });
+  };
+  bindChordPreviewOpen($('practiceCurrChordSvg'));
+  bindChordPreviewOpen($('practiceNextChordSvg'));
 
   // Chord Transitions Controls
   const setChordBpm = val => {
@@ -608,14 +845,21 @@ export function initPractice({ getLeftHanded, onStart, onWakeLockChange, onToast
   $('practiceBeatsPerChord')?.addEventListener('change', e => {
     e.currentTarget.blur();
     pState.beatsPerChord = Number(e.target.value) || 4;
-    pState.chordBeat = 0;
+    pState.schedChordBeat = 0;
     renderChordBeatDots();
     savePracticePrefs();
+    resyncActiveDrill('chords');
   });
 
   $('practiceChordClickToggle')?.addEventListener('change', e => {
     e.currentTarget.blur();
     pState.chordClick = e.target.checked;
+    savePracticePrefs();
+  });
+
+  $('practiceChordCountInToggle')?.addEventListener('change', e => {
+    e.currentTarget.blur();
+    pState.chordCountIn = e.target.checked;
     savePracticePrefs();
   });
 
@@ -635,11 +879,12 @@ export function initPractice({ getLeftHanded, onStart, onWakeLockChange, onToast
     pState.strumGrid = preset.grid;
     pState.strumPattern = preset.pattern;
     pState.strumBpm = preset.bpm;
-    pState.strumSlotIdx = 0;
+    pState.schedStrumSlotIdx = 0;
     savePracticePrefs();
     syncControlsUI();
     renderStrumPresets();
     renderStrumGrid();
+    resyncActiveDrill('strum');
   });
 
   // Strumming Grid Selector
@@ -649,13 +894,14 @@ export function initPractice({ getLeftHanded, onStart, onWakeLockChange, onToast
     const nextGrid = e.target.value || '8th';
     pState.strumGrid = nextGrid;
     pState.strumPattern = remapStrumSteps(pState.strumPattern, prevGrid, nextGrid, false);
-    pState.strumSlotIdx = 0;
+    pState.schedStrumSlotIdx = 0;
     savePracticePrefs();
     renderStrumPresets();
     renderStrumGrid();
+    resyncActiveDrill('strum');
   });
 
-  // Tap any beat slot in Strumming Practice to customize
+  // Tap any beat slot in Strumming Practice to customize (live-safe while running)
   $('practiceStrumGrid')?.addEventListener('click', e => {
     const slotBtn = e.target.closest('[data-strum-slot]');
     if (!slotBtn) return;
@@ -688,6 +934,12 @@ export function initPractice({ getLeftHanded, onStart, onWakeLockChange, onToast
   $('practiceStrumClickToggle')?.addEventListener('change', e => {
     e.currentTarget.blur();
     pState.strumClick = e.target.checked;
+    savePracticePrefs();
+  });
+
+  $('practiceStrumCountInToggle')?.addEventListener('change', e => {
+    e.currentTarget.blur();
+    pState.strumCountIn = e.target.checked;
     savePracticePrefs();
   });
 

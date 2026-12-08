@@ -63,45 +63,60 @@ function buildChordTemplate(chordName, pitchOffset = 0) {
   if (baseRoot === undefined) return null;
 
   const root = ((baseRoot + pitchOffset) % 12 + 12) % 12;
-  const suffix = (m[2] || '').trim().toLowerCase();
+  const rawSuffix = (m[2] || '').trim();
+  const suffix = rawSuffix.toLowerCase();
   const bassRaw = m[3] ? NOTE_INDEX[m[3]] : undefined;
 
   const vec = new Float32Array(12);
   vec[root] = 1.15;
 
-  const isMinor = (suffix.startsWith('m') || suffix.startsWith('-')) && !suffix.startsWith('maj');
-  const isDim = suffix.includes('dim') || suffix.includes('°') || suffix.includes('ø');
+  const isExplicitMajorM = /^M(?:$|7|9|11|13)/.test(rawSuffix);
+  const isMinor = !isExplicitMajorM && (suffix.startsWith('m') || suffix.startsWith('-')) && !suffix.startsWith('maj');
+  const isDim = suffix.includes('dim') || suffix.includes('°') || suffix.includes('ø') || suffix === 'o' || suffix === 'o7';
+  const isHalfDim = suffix.includes('ø') || (isDim && (suffix.includes('b5') || suffix.includes('-5')));
   const isAug = suffix.includes('aug') || suffix.includes('+');
   const isSus2 = suffix.includes('sus2');
   const isSus4 = suffix.includes('sus4') || suffix === 'sus';
   const isPower = suffix === '5';
+  const hasFlat5 = suffix.includes('b5') || suffix.includes('-5');
+  const hasSharp5 = suffix.includes('#5');
+  const fifthInterval = hasFlat5 ? 6 : (hasSharp5 ? 8 : 7);
 
   if (isPower) {
-    vec[(root + 7) % 12] = 1.0;
+    vec[(root + fifthInterval) % 12] = 1.0;
   } else if (isDim) {
     vec[(root + 3) % 12] = 0.95;
     vec[(root + 6) % 12] = 0.95;
-    if (suffix.includes('7')) vec[(root + (suffix.includes('b5') || suffix.includes('ø') ? 10 : 9)) % 12] = 0.55;
+    if (isHalfDim) {
+      vec[(root + 10) % 12] = 0.55;
+    } else if (suffix.includes('7')) {
+      vec[(root + 9) % 12] = 0.55;
+    }
   } else if (isAug) {
     vec[(root + 4) % 12] = 0.95;
     vec[(root + 8) % 12] = 0.95;
+  } else if (isSus2 && isSus4) {
+    vec[(root + 2) % 12] = 0.85;
+    vec[(root + 5) % 12] = 0.85;
+    vec[(root + fifthInterval) % 12] = 0.95;
   } else if (isSus2) {
     vec[(root + 2) % 12] = 0.9;
-    vec[(root + 7) % 12] = 0.95;
+    vec[(root + fifthInterval) % 12] = 0.95;
   } else if (isSus4) {
     vec[(root + 5) % 12] = 0.9;
-    vec[(root + 7) % 12] = 0.95;
+    vec[(root + fifthInterval) % 12] = 0.95;
   } else if (isMinor) {
     vec[(root + 3) % 12] = 1.0;
-    vec[(root + 7) % 12] = 0.95;
+    vec[(root + fifthInterval) % 12] = 0.95;
   } else {
     vec[(root + 4) % 12] = 1.0;
-    vec[(root + 7) % 12] = 0.95;
+    vec[(root + fifthInterval) % 12] = 0.95;
   }
 
-  if (suffix.includes('maj7') || suffix.includes('Δ')) {
+  const hasMaj7 = suffix.includes('maj7') || suffix.includes('Δ') || /^M7/.test(rawSuffix) || /mM7/.test(rawSuffix);
+  if (hasMaj7) {
     vec[(root + 11) % 12] = Math.max(vec[(root + 11) % 12], 0.52);
-  } else if (suffix.includes('7')) {
+  } else if (suffix.includes('7') && (!isDim || isHalfDim)) {
     vec[(root + 10) % 12] = Math.max(vec[(root + 10) % 12], 0.52);
   }
 

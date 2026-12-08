@@ -36,6 +36,7 @@
       <div id="songMenuWrap" class="header-menu-wrap hidden">
         <button type="button" id="btnSongMenu" class="icon-btn" aria-label="Song actions" aria-haspopup="menu" aria-expanded="false" title="Song options">⋮</button>
         <div id="songMenuDropdown" class="header-dropdown hidden" role="menu">
+          <button type="button" id="btnPracticeSong" class="dropdown-item hidden" role="menuitem">Practice Song</button>
           <button type="button" id="btnEditSong" class="dropdown-item hidden" role="menuitem">Edit Song</button>
           <button type="button" id="btnShareSong" class="dropdown-item hidden" role="menuitem">Share Song</button>
           <button type="button" id="btnCopyToLibrary" class="dropdown-item dropdown-item-teal hidden" role="menuitem">Copy to Library</button>
@@ -299,6 +300,8 @@
             <button type="button" class="strum-preset-btn" data-strum-preset="D- DU -U DU" data-strum-preset-grid="8th">8th Folk</button>
             <button type="button" class="strum-preset-btn" data-strum-preset="D- D- DU DU" data-strum-preset-grid="8th">8th Pop</button>
             <button type="button" class="strum-preset-btn" data-strum-preset="D--- D-U- --U- D-UD" data-strum-preset-grid="16th">16th Pop</button>
+            <button type="button" class="strum-preset-btn" data-strum-preset="D- DU DU" data-strum-preset-grid="3/4">3/4 Waltz</button>
+            <button type="button" class="strum-preset-btn" data-strum-preset="D-U D-U" data-strum-preset-grid="6/8">6/8 Ballad</button>
           </div>
           <div id="edStrumPreview" class="strum-preview"></div>
         </div>
@@ -433,6 +436,7 @@
             </div>
           </div>
 
+          <div id="practiceChordReadout" class="practice-strum-readout hidden"></div>
           <div id="practiceChordBeatsRow" class="metro-beats-row" aria-hidden="true"></div>
 
           <div class="practice-controls-block">
@@ -453,10 +457,16 @@
                   <option value="8">8 Beats</option>
                 </select>
               </label>
-              <label class="toggle-row practice-click-toggle">
-                <span>Click Sound</span>
-                <input id="practiceChordClickToggle" type="checkbox" checked>
-              </label>
+              <div class="practice-toggles-group">
+                <label class="toggle-row practice-click-toggle">
+                  <span>Click</span>
+                  <input id="practiceChordClickToggle" type="checkbox" checked>
+                </label>
+                <label class="toggle-row practice-click-toggle">
+                  <span>Count-In</span>
+                  <input id="practiceChordCountInToggle" type="checkbox">
+                </label>
+              </div>
             </div>
 
             <button type="button" id="btnPracticeChordToggle" class="btn btn-primary practice-start-btn">▶ Start</button>
@@ -490,10 +500,16 @@
             </div>
 
             <div class="practice-options-row">
-              <label class="toggle-row practice-click-toggle">
-                <span>Click Sound</span>
-                <input id="practiceStrumClickToggle" type="checkbox" checked>
-              </label>
+              <div class="practice-toggles-group">
+                <label class="toggle-row practice-click-toggle">
+                  <span>Click Sound</span>
+                  <input id="practiceStrumClickToggle" type="checkbox" checked>
+                </label>
+                <label class="toggle-row practice-click-toggle">
+                  <span>Count-In</span>
+                  <input id="practiceStrumCountInToggle" type="checkbox">
+                </label>
+              </div>
             </div>
 
             <button type="button" id="btnPracticeStrumToggle" class="btn btn-primary practice-start-btn">▶ Start</button>
