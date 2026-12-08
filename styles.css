@@ -73,6 +73,8 @@ input[type="range"]:focus-visible,
 .strum-slot.is-interactive:focus-visible,
 .seg-tab:focus-visible,
 .practice-seq-chip:focus-visible,
+.practice-diatonic-chip:focus-visible,
+.practice-voicing-btn:focus-visible,
 .practice-chord-svg:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -733,6 +735,18 @@ textarea,
   color: #0d1117;
 }
 
+.seg-tabs-sm {
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.seg-tabs-sm .seg-tab {
+  padding: 4px 9px;
+  font-size: 0.76rem;
+  border-radius: 6px;
+}
+
 .chords-lib-controls {
   display: flex;
   flex-direction: column;
@@ -897,8 +911,44 @@ textarea,
   width: 100%;
   min-width: 0;
   max-width: 600px;
-  gap: 14px;
+  gap: 12px;
   overflow: hidden;
+}
+
+/* Multi-Key Practice Top Bar */
+.practice-key-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.practice-key-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.practice-key-select {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--accent);
+  min-width: 58px;
+}
+
+.practice-trans-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.practice-trans-group .btn-xs {
+  padding: 4px 8px;
+  font-family: var(--font-mono);
 }
 
 .practice-presets-row {
@@ -917,6 +967,7 @@ textarea,
   display: none;
 }
 
+/* Active Sequence & Collapsible Drawer */
 .practice-seq-wrap {
   display: flex;
   flex-direction: column;
@@ -924,7 +975,15 @@ textarea,
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 10px;
-  padding: 10px;
+  padding: 9px 10px;
+  min-width: 0;
+}
+
+.practice-seq-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
   min-width: 0;
 }
 
@@ -933,15 +992,20 @@ textarea,
   flex-wrap: wrap;
   gap: 6px;
   min-width: 0;
+  flex: 1 1 auto;
+}
+
+.practice-edit-seq-btn {
+  flex-shrink: 0;
 }
 
 .practice-seq-chip {
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 5px 10px;
+  padding: 5px 9px;
   font-family: var(--font-mono);
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   font-weight: 700;
   color: var(--text);
   cursor: pointer;
@@ -961,6 +1025,62 @@ textarea,
   opacity: 0.7;
 }
 
+.practice-chord-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(45, 54, 67, 0.85);
+  min-width: 0;
+}
+
+.practice-drawer-label {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.practice-drawer-label strong {
+  color: var(--teal);
+}
+
+.practice-diatonic-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.practice-diatonic-chip {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 4px 8px;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.practice-diatonic-chip:active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.practice-diatonic-name {
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.practice-diatonic-deg {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+  color: var(--teal);
+}
+
 .practice-add-row {
   display: flex;
   align-items: center;
@@ -971,9 +1091,10 @@ textarea,
 .practice-add-row .tap-custom-input {
   flex: 1 1 110px;
   min-width: 0;
-  max-width: 165px;
+  max-width: 170px;
 }
 
+/* Center Stage: Now Playing + Up Next + Voicing Switcher + Memory Mode */
 .practice-chord-stage {
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
@@ -1042,6 +1163,7 @@ textarea,
   width: 100%;
   max-width: 100%;
   min-width: 0;
+  flex: 1 1 auto;
 }
 
 .practice-chord-svg svg {
@@ -1050,6 +1172,113 @@ textarea,
   display: block;
 }
 
+.practice-hidden-placeholder {
+  width: 100%;
+  min-height: 96px;
+  border: 1px dashed var(--border);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.02);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 10px 6px;
+  text-align: center;
+}
+
+.practice-hidden-icon {
+  font-size: 1.15rem;
+  opacity: 0.7;
+}
+
+.practice-hidden-text {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.practice-voicing-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.practice-voicing-btn {
+  width: 24px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 0.86rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.practice-voicing-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.practice-voicing-btn:active:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.practice-voicing-count {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  min-width: 26px;
+  text-align: center;
+}
+
+/* Optional Combined Strumming Groove inside Chord Transitions */
+.practice-combined-strum {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px;
+  min-width: 0;
+}
+
+.practice-combined-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.practice-combined-head .compact-select {
+  min-width: 0;
+  max-width: 72%;
+  font-size: 0.78rem;
+  padding: 4px 7px;
+}
+
+.practice-combined-label {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--teal);
+  white-space: nowrap;
+}
+
+/* Controls & Compact Pill Toggles */
 .practice-controls-block {
   display: flex;
   flex-direction: column;
@@ -1062,6 +1291,24 @@ textarea,
   align-items: center;
   gap: 6px;
   min-width: 0;
+}
+
+.practice-bpm-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.practice-bpm-unit {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--teal);
+  background: var(--teal-soft);
+  border: 1px solid rgba(20, 184, 166, 0.35);
+  border-radius: 5px;
+  padding: 0 4px;
+  line-height: 1.3;
 }
 
 .practice-bpm-row .step-btn {
@@ -1078,33 +1325,34 @@ textarea,
   cursor: pointer;
 }
 
-.practice-options-row {
+.practice-selects-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
   min-width: 0;
-}
-
-.practice-toggles-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
 }
 
 .practice-inline-select {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
 }
 
-.practice-click-toggle {
-  padding: 2px 0;
-  gap: 8px;
-  font-size: 0.85rem;
+.practice-pills-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.practice-pills-row .chip-btn {
+  padding: 4px 10px;
+  font-size: 0.78rem;
+  font-weight: 600;
 }
 
 .practice-start-btn {
@@ -3626,8 +3874,14 @@ textarea,
     background: #1a2029;
   }
 
-  .practice-seq-chip:hover {
+  .practice-seq-chip:hover,
+  .practice-diatonic-chip:hover {
     border-color: var(--accent);
+  }
+
+  .practice-voicing-btn:hover:not(:disabled) {
+    border-color: var(--accent);
+    color: var(--accent);
   }
 
   .practice-chord-svg:hover {
@@ -3736,7 +3990,7 @@ textarea,
 @media (max-width: 480px) {
   .practice-card {
     padding: 12px;
-    gap: 12px;
+    gap: 11px;
   }
 
   .practice-chord-box {
@@ -3949,6 +4203,11 @@ textarea,
   .practice-bpm-row .step-btn {
     min-width: 30px;
     padding: 0 4px;
+    font-size: 0.74rem;
+  }
+
+  .practice-pills-row .chip-btn {
+    padding: 4px 8px;
     font-size: 0.74rem;
   }
 

@@ -411,34 +411,88 @@
           <button type="button" class="chip-btn" data-practice-drill="strum" aria-pressed="false">Strumming Grooves</button>
         </div>
 
-        <!-- Drill A: Chord Transitions (Beat Timer) -->
+        <!-- Drill A: Multi-Key Chord Transitions -->
         <div id="practiceChordPanel" class="tool-view-card practice-card">
-          <div id="practiceChordPresets" class="practice-presets-row"></div>
-
-          <div class="practice-seq-wrap">
-            <div id="practiceChordSeq" class="practice-seq-row"></div>
-            <div class="practice-add-row">
-              <input id="practiceAddChordInput" class="tap-custom-input" type="text" placeholder="Add (e.g. Bm7)">
-              <button type="button" id="btnPracticeAddChord" class="btn btn-ghost btn-xs">+ Add</button>
+          <!-- 1. Multi-Key Bar -->
+          <div class="practice-key-bar">
+            <div class="practice-key-left">
+              <label for="practiceKeyRootSelect" class="tool-label">Key</label>
+              <select id="practiceKeyRootSelect" class="compact-select practice-key-select" aria-label="Practice key">
+                <option value="C">C</option>
+                <option value="C#">Db</option>
+                <option value="D">D</option>
+                <option value="Eb">Eb</option>
+                <option value="E">E</option>
+                <option value="F">F</option>
+                <option value="F#">F#</option>
+                <option value="G" selected>G</option>
+                <option value="Ab">Ab</option>
+                <option value="A">A</option>
+                <option value="Bb">Bb</option>
+                <option value="B">B</option>
+              </select>
+              <div class="seg-tabs seg-tabs-sm" role="group" aria-label="Key quality">
+                <button type="button" id="btnPracticeKeyMaj" class="seg-tab active" data-practice-qual="major" aria-pressed="true">Maj</button>
+                <button type="button" id="btnPracticeKeyMin" class="seg-tab" data-practice-qual="minor" aria-pressed="false">Min</button>
+              </div>
+            </div>
+            <div class="practice-trans-group" role="group" aria-label="Transpose active chord list">
+              <button type="button" id="btnPracticeTransDown" class="btn btn-ghost btn-xs" title="Transpose sequence down 1 semitone" aria-label="Transpose sequence down">−1</button>
+              <button type="button" id="btnPracticeTransUp" class="btn btn-ghost btn-xs" title="Transpose sequence up 1 semitone" aria-label="Transpose sequence up">+1</button>
             </div>
           </div>
 
+          <!-- Roman Numeral Progression Presets -->
+          <div id="practiceChordPresets" class="practice-presets-row"></div>
+
+          <!-- 2. Active Sequence + Collapsible Add/Edit Drawer -->
+          <div class="practice-seq-wrap">
+            <div class="practice-seq-top">
+              <div id="practiceChordSeq" class="practice-seq-row"></div>
+              <button type="button" id="btnPracticeEditSeq" class="btn btn-ghost btn-xs practice-edit-seq-btn" aria-expanded="false">+ Chords</button>
+            </div>
+            <div id="practiceChordDrawer" class="practice-chord-drawer hidden">
+              <div class="practice-drawer-label">Tap to add from <strong id="practiceDrawerKeyName">G Major</strong></div>
+              <div id="practiceDiatonicChips" class="practice-diatonic-row"></div>
+              <div class="practice-add-row">
+                <input id="practiceAddChordInput" class="tap-custom-input" type="text" placeholder="Custom (e.g. Bm7)">
+                <button type="button" id="btnPracticeAddChord" class="btn btn-ghost btn-xs">+ Add</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3. Center Stage (Now Playing + Up Next + Voicings + Memory Mode) -->
           <div class="practice-chord-stage">
             <div class="practice-chord-box current">
               <span class="practice-box-label">Now Playing</span>
               <div id="practiceCurrChordName" class="practice-chord-title">G</div>
               <div id="practiceCurrChordSvg" class="practice-chord-svg" role="button" tabindex="0" title="Tap to view all voicings"></div>
+              <div id="practiceCurrVoicingNav" class="practice-voicing-nav">
+                <button type="button" id="btnPracticeVoicingPrev" class="practice-voicing-btn" aria-label="Previous voicing">‹</button>
+                <span id="practiceVoicingCounter" class="practice-voicing-count">1/1</span>
+                <button type="button" id="btnPracticeVoicingNext" class="practice-voicing-btn" aria-label="Next voicing">›</button>
+              </div>
             </div>
             <div class="practice-chord-box next">
               <span class="practice-box-label">Up Next</span>
-              <div id="practiceNextChordName" class="practice-chord-next-title">C</div>
+              <div id="practiceNextChordName" class="practice-chord-next-title">D</div>
               <div id="practiceNextChordSvg" class="practice-chord-svg" role="button" tabindex="0" title="Tap to view all voicings"></div>
             </div>
+          </div>
+
+          <!-- Optional Combined Strumming Groove Playhead -->
+          <div id="practiceCombinedStrumWrap" class="practice-combined-strum hidden">
+            <div class="practice-combined-head">
+              <select id="practiceCombinedStrumSelect" class="compact-select" aria-label="Combined strumming groove"></select>
+              <span id="practiceCombinedStrumLabel" class="practice-combined-label">Groove</span>
+            </div>
+            <div id="practiceCombinedStrumGrid" class="practice-strum-grid"></div>
           </div>
 
           <div id="practiceChordReadout" class="practice-strum-readout hidden"></div>
           <div id="practiceChordBeatsRow" class="metro-beats-row" aria-hidden="true"></div>
 
+          <!-- 4. Compact Controls & Pill Toggles -->
           <div class="practice-controls-block">
             <div class="practice-bpm-row">
               <span class="tool-label">BPM</span>
@@ -448,25 +502,33 @@
               <span id="practiceChordBpmVal" class="tool-val">70</span>
             </div>
 
-            <div class="practice-options-row">
+            <div class="practice-selects-row">
               <label class="practice-inline-select">
-                <span class="tool-label">Beats / Chord</span>
+                <span class="tool-label">Beats</span>
                 <select id="practiceBeatsPerChord" class="compact-select">
                   <option value="2">2 Beats</option>
+                  <option value="3">3 Beats</option>
                   <option value="4" selected>4 Beats</option>
                   <option value="8">8 Beats</option>
                 </select>
               </label>
-              <div class="practice-toggles-group">
-                <label class="toggle-row practice-click-toggle">
-                  <span>Click</span>
-                  <input id="practiceChordClickToggle" type="checkbox" checked>
-                </label>
-                <label class="toggle-row practice-click-toggle">
-                  <span>Count-In</span>
-                  <input id="practiceChordCountInToggle" type="checkbox">
-                </label>
-              </div>
+              <label class="practice-inline-select">
+                <span class="tool-label">Timer</span>
+                <select id="practiceChordTimerSelect" class="compact-select" aria-label="Practice timer">
+                  <option value="0" selected>Loop</option>
+                  <option value="60">1 min</option>
+                  <option value="120">2 min</option>
+                  <option value="180">3 min</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="practice-pills-row" role="group" aria-label="Chord practice options">
+              <button type="button" id="btnPracticeChordClick" class="chip-btn active" aria-pressed="true">Click</button>
+              <button type="button" id="btnPracticeChordCountIn" class="chip-btn" aria-pressed="false">Count-In</button>
+              <button type="button" id="btnPracticeChordShuffle" class="chip-btn" aria-pressed="false">Shuffle</button>
+              <button type="button" id="btnPracticeChordHide" class="chip-btn" aria-pressed="false">Hide</button>
+              <button type="button" id="btnPracticeChordStrum" class="chip-btn" aria-pressed="false">Strum</button>
             </div>
 
             <button type="button" id="btnPracticeChordToggle" class="btn btn-primary practice-start-btn">▶ Start</button>
@@ -492,23 +554,26 @@
 
           <div class="practice-controls-block">
             <div class="practice-bpm-row">
-              <span class="tool-label">BPM</span>
+              <span class="tool-label practice-bpm-label">BPM <span id="practiceStrumBpmUnit" class="practice-bpm-unit hidden" title="Dotted-quarter beat (3 eighth-notes per beat)">♩.</span></span>
               <button type="button" id="btnPracticeStrumBpmDown" class="step-btn" aria-label="Decrease 5 BPM">−5</button>
               <input id="practiceStrumBpmSlider" type="range" min="40" max="180" value="85" aria-label="Strumming practice BPM">
               <button type="button" id="btnPracticeStrumBpmUp" class="step-btn" aria-label="Increase 5 BPM">+5</button>
               <span id="practiceStrumBpmVal" class="tool-val">85</span>
             </div>
 
-            <div class="practice-options-row">
-              <div class="practice-toggles-group">
-                <label class="toggle-row practice-click-toggle">
-                  <span>Click Sound</span>
-                  <input id="practiceStrumClickToggle" type="checkbox" checked>
-                </label>
-                <label class="toggle-row practice-click-toggle">
-                  <span>Count-In</span>
-                  <input id="practiceStrumCountInToggle" type="checkbox">
-                </label>
+            <div class="practice-selects-row">
+              <label class="practice-inline-select">
+                <span class="tool-label">Timer</span>
+                <select id="practiceStrumTimerSelect" class="compact-select" aria-label="Strumming timer">
+                  <option value="0" selected>Loop</option>
+                  <option value="60">1 min</option>
+                  <option value="120">2 min</option>
+                  <option value="180">3 min</option>
+                </select>
+              </label>
+              <div class="practice-pills-row" role="group" aria-label="Strumming practice options">
+                <button type="button" id="btnPracticeStrumClick" class="chip-btn active" aria-pressed="true">Click</button>
+                <button type="button" id="btnPracticeStrumCountIn" class="chip-btn" aria-pressed="false">Count-In</button>
               </div>
             </div>
 

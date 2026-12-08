@@ -5,7 +5,7 @@
 <h1 align="center">Delights Chords</h1>
 
 <p align="center">
-  Your offline-ready guitar songbook with lyrics, chords, universal bar progressions, tabs, visual strumming patterns, live transposition, hybrid hands-free auto-scroll, chord library, interactive chord &amp; strumming practice drills, visual guitar tuner, and metronome.
+  Your offline-ready guitar songbook with lyrics, chords, universal bar progressions, tabs, visual strumming patterns, live transposition, hybrid hands-free auto-scroll, chord library, multi-key chord &amp; strumming practice drills, visual guitar tuner, and metronome.
 </p>
 
 <p align="center">
@@ -33,7 +33,7 @@ You can browse, play, look up chords, practice chord switches and strumming groo
 | :--- | :---: | :---: |
 | Browse, search, filter & play **Public Library** songs | ✓ | ✓ |
 | Live transpose, capo, text size, strumming & hybrid auto-scroll | ✓ | ✓ |
-| **Chords Library**, **Practice Mode** & **Practice Song** shortcut | ✓ | ✓ |
+| **Chords Library**, **Multi-Key Practice Mode** & **Practice Song** shortcut | ✓ | ✓ |
 | Built-in **Guitar Tuner** & **Metronome** | ✓ | ✓ |
 | Open & play shared song links | ✓ | ✓ |
 | Add, edit & store private songs in **My Songs** | Sign in | ✓ |
@@ -50,7 +50,7 @@ Use the bottom navigation bar to switch between the five main sections:
 
 * **Library:** Browse official published songs.
 * **My Songs:** Access your private songbook and tap **+ Song** to create a new sheet (guests are prompted to sign in when tapping **+ Song**).
-* **Chords:** Switch between **Browse** (offline guitar chord library with root keys, categories, chords-in-key lookup with Roman numeral degrees, and instant search) and **Practice** (beat-timed chord transitions and animated strumming groove drills).
+* **Chords:** Switch between **Browse** (offline guitar chord library with root keys, categories, chords-in-key lookup with Roman numeral degrees, and instant search) and **Practice** (multi-key chord transitions, combined chord+strumming grooves, and animated strumming drills).
 * **Tuner:** Unified 3+3 guitar headstock chromatic tuner with target string lock and A4 calibration.
 * **Metronome:** Precision tempo click track with tap tempo, 6/8 compound groove, and subdivisions.
 
@@ -92,14 +92,15 @@ Open the **Chords** tab in the bottom bar and use the **Browse | Practice** togg
 * **Instant Search:** Type any chord name (e.g., `F#m7`, `Dsus4`, `C/G`, `G#m`) to search across all 12 keys immediately.
 * **Voicings & Fingerings:** Each card shows the available shape count—tap any chord card to open the full diagram modal with finger numbers and cycle through every voicing.
 
-### Practice (Offline Drills)
-* **Chord Transitions (Beat Timer):**
-  * Pick a built-in progression preset (*Beginner Open*, *Pop 4-Chord*, *Barre Builder*, *Minor Ballad*, *Folk Classic*), load a song directly from **`⋮` → Practice Song**, or build your own 2–8 chord loop by adding custom chords and tapping chips to remove them.
-  * View the large **Now Playing** chord diagram alongside the **Up Next** preview (tap either diagram to inspect all voicings; respects Left-Handed mode).
-  * Set your tempo (`40–180` BPM), choose **2, 4, or 8 Beats / Chord**, toggle **Click** and optional **1-Bar Count-In**, and tap **▶ Start** to switch chords cleanly on Beat 1.
+### Practice (Offline Multi-Key Drills)
+* **Chord Transitions (Multi-Key Beat Timer):**
+  * **All 24 Keys & Roman Numeral Presets:** Pick any of the 12 Major or 12 Minor keys and select a progression preset (*Pop `I–V–vi–IV`*, *Classic `I–IV–V–I`*, *Ballad `I–vi–IV–V`*, *Modern `vi–IV–I–V`*, *Smooth `ii–V–I–vi`*, *Folk `I–IV–vi–V`*, or minor progressions like *Anthem `i–VI–III–VII`*, *Ballad `i–iv–VII–III`*, *Harmonic `i–iv–V7–i`*, and *Acoustic `i–VII–VI–V7`*)—changing the key automatically updates every chord in the progression.
+  * **Quick Transpose & `+ Chords` Drawer:** Tap **`−1` / `+1`** to transpose any custom or song-loaded sequence by a half-step, tap **`+ Chords`** to add chords with one tap from the active key's diatonic palette (`I`–`vii°`, `V7`) or type any custom chord (2–8 chords), or load a song directly from **`⋮` → Practice Song**.
+  * **Stage, Voicings & Memory Mode:** View **Now Playing** alongside **Up Next**, use **`‹ 1/4 ›`** under *Now Playing* to practice alternate open or barre voicings (tap either diagram to inspect all voicings; respects Left-Handed mode), or toggle **Hide** for Memory Mode (hides diagrams until you tap a card to peek).
+  * **Combined Groove, Shuffle & Timer:** Set **BPM** (`40–180`), choose **2, 3, 4, or 8 Beats**, pick a **Timer** (`Loop`, `1 min`, `2 min`, or `3 min` with an automatic chord-change summary at the end), and toggle **Click**, **Count-In**, **Shuffle** (random order with accurate *Up Next* preview), **Hide**, or **Strum** (adds a synchronized strumming playhead directly below the chord stage).
 * **Strumming Grooves (Animated Playhead):**
-  * Choose from 7 groove presets (*8th Folk*, *8th Pop*, *8th Rock*, *16th Pop*, *16th Chuck*, *3/4 Waltz*, *6/8 Ballad* counted in dotted-quarter beats) or tap any beat slot in the grid to design your own pattern across `8th`, `16th`, `3/4`, or `6/8` timing.
-  * Adjust tempo (`40–180` BPM), toggle **Click Sound** and optional **1-Bar Count-In**, and tap **▶ Start** to follow the real-time animated playhead and live beat/stroke readout.
+  * Choose from 7 groove presets (*8th Folk*, *8th Pop*, *8th Rock*, *16th Pop*, *16th Chuck*, *3/4 Waltz*, *6/8 Ballad* counted in dotted-quarter `♩.` beats) or tap any beat slot in the grid to design your own pattern across `8th`, `16th`, `3/4`, or `6/8` timing.
+  * Adjust tempo (`40–180` BPM), set a **Timer** (`Loop`, `1 min`, `2 min`, `3 min`), toggle **Click** and **Count-In**, and tap **▶ Start** to follow the real-time animated playhead and live beat/stroke readout.
 * Switching tabs, starting Tuner/Metronome, or locking your screen pauses Practice automatically and releases screen Wake Lock.
 
 ---
