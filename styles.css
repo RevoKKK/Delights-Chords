@@ -915,6 +915,16 @@ textarea,
   overflow: hidden;
 }
 
+.practice-setup-block,
+.practice-stage-block,
+.practice-strum-stage-block {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+}
+
 /* Multi-Key Practice Top Bar */
 .practice-key-bar {
   display: flex;
@@ -2869,6 +2879,14 @@ textarea,
   fill: var(--green);
 }
 
+.tuner-actions-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
 .tuner-main-actions {
   display: flex;
   align-items: center;
@@ -2885,6 +2903,21 @@ textarea,
 }
 
 /* Metronome */
+.metro-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.metro-tempo-panel,
+.metro-settings-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
 .metro-beats-row {
   display: flex;
   justify-content: center;
@@ -4247,6 +4280,7 @@ textarea,
   }
 }
 
+/* Desktop Full-Width & 2-Column Tool Layouts */
 @media (min-width: 768px) {
   .song-list {
     grid-template-columns: repeat(2, 1fr);
@@ -4258,6 +4292,199 @@ textarea,
 
   .chord-lib-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  /* Unbox narrow outer wrappers so Practice, Tuner & Metronome match full 960px width */
+  .tool-view-card,
+  .practice-card,
+  .tuner-card,
+  .metro-card {
+    max-width: none;
+    margin: 0;
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    padding: 0;
+    overflow: visible;
+  }
+
+  .practice-presets-row {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    padding-bottom: 0;
+  }
+
+  /* Practice Drill A: 2-Column (Left: Stage & Groove | Right: Key/Chords + Controls) */
+  .practice-chord-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    grid-template-areas:
+      "stage setup"
+      "stage controls";
+    gap: 14px;
+    align-items: start;
+  }
+
+  .practice-stage-block {
+    grid-area: stage;
+    align-self: stretch;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 16px;
+    justify-content: center;
+    gap: 14px;
+  }
+
+  .practice-setup-block {
+    grid-area: setup;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 15px;
+  }
+
+  .practice-chord-layout > .practice-controls-block {
+    grid-area: controls;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 15px;
+  }
+
+  .practice-chord-box {
+    padding: 14px 10px;
+  }
+
+  /* Practice Drill B: Full-Width Strumming Timeline + Clean Transport Controls */
+  .practice-strum-layout {
+    gap: 14px;
+  }
+
+  .practice-strum-stage-block {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 16px 18px;
+  }
+
+  .practice-strum-controls {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 16px 18px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px 18px;
+  }
+
+  .practice-strum-controls .practice-bpm-row {
+    grid-column: 1 / -1;
+  }
+
+  .practice-strum-controls .practice-selects-row {
+    justify-content: flex-start;
+    gap: 16px;
+  }
+
+  .practice-strum-controls .practice-start-btn {
+    width: auto;
+    min-width: 156px;
+  }
+
+  /* Guitar Tuner: Full-Width Header + 2-Column Unified Surface */
+  .tuner-card {
+    gap: 14px;
+  }
+
+  .tuner-unified {
+    background: var(--surface);
+    border-radius: 14px;
+    padding: 24px 28px;
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    grid-template-rows: auto auto auto;
+    grid-template-areas:
+      "readout headstock"
+      "meter   headstock"
+      "actions headstock";
+    align-items: center;
+    align-content: center;
+    column-gap: 32px;
+    row-gap: 18px;
+  }
+
+  .tuner-readout-top {
+    grid-area: readout;
+    max-width: none;
+    padding: 0;
+  }
+
+  .tuner-note {
+    font-size: 3.8rem;
+  }
+
+  .tuner-meter-wrap {
+    grid-area: meter;
+    max-width: none;
+  }
+
+  .tuner-headstock-stage {
+    grid-area: headstock;
+    padding-top: 0;
+  }
+
+  .tuner-actions-block {
+    grid-area: actions;
+    align-items: flex-start;
+  }
+
+  .tuner-actions-block .tuner-main-actions {
+    justify-content: flex-start;
+    padding-top: 2px;
+  }
+
+  .tuner-actions-block .tuner-hint {
+    text-align: left;
+  }
+
+  /* Metronome: Full-Width Header + 2-Column Panels */
+  .metro-card {
+    gap: 14px;
+  }
+
+  .metro-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: 16px;
+    align-items: stretch;
+  }
+
+  .metro-tempo-panel,
+  .metro-settings-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 22px 20px;
+  }
+
+  .metro-tempo-panel {
+    justify-content: center;
+    gap: 16px;
+  }
+
+  .metro-settings-panel {
+    gap: 16px;
+  }
+
+  .metro-settings-panel .metro-extra-row {
+    padding-top: 12px;
+  }
+
+  .metro-settings-panel .metro-main-actions {
+    margin-top: auto;
   }
 
   .bottom-nav {
