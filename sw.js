@@ -1,4 +1,4 @@
-const CACHE_NAME = 'delights-chords-v0.0.7';
+const CACHE_NAME = 'delights-chords-v0.0.8';
 const STATIC_CACHE_NAME = 'delights-chords-static-v1';
 const SDK_CACHE_NAME = 'delights-chords-sdk-11.0.2';
 
@@ -10,6 +10,7 @@ const CORE_ASSETS = [
   './chords.js',
   './tuner.js',
   './metronome.js',
+  './practice.js',
   './audio-scroll.js',
   './core.js',
   './manifest.json'
