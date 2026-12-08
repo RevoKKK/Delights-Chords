@@ -2642,10 +2642,15 @@ textarea,
   font-weight: 700;
   color: var(--text-muted);
   min-height: 20px;
+  transition: color 0.14s ease, text-shadow 0.16s ease;
 }
 
 .tuner-status.in-tune {
   color: var(--green);
+}
+
+.tuner-status.in-tune.confirmed {
+  text-shadow: 0 0 10px rgba(34, 197, 94, 0.45);
 }
 
 .tuner-status.off-pitch {
@@ -2692,11 +2697,19 @@ textarea,
   left: 50%;
   top: 0;
   bottom: 0;
-  width: 14%;
+  width: 15.2%;
   transform: translateX(-50%);
   background: rgba(34, 197, 94, 0.22);
   border-left: 1px solid rgba(34, 197, 94, 0.45);
   border-right: 1px solid rgba(34, 197, 94, 0.45);
+  transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.tuner-meter-center.confirmed {
+  background: rgba(34, 197, 94, 0.44);
+  border-left-color: var(--green);
+  border-right-color: var(--green);
+  box-shadow: 0 0 12px rgba(34, 197, 94, 0.45);
 }
 
 .tuner-needle {
@@ -2708,7 +2721,7 @@ textarea,
   border-radius: 999px;
   background: var(--accent);
   transform: translateX(-50%);
-  transition: left 0.08s linear, background 0.12s ease;
+  transition: left 0.08s ease-out, background 0.12s ease, box-shadow 0.12s ease;
   box-shadow: 0 0 8px rgba(245, 158, 11, 0.55);
 }
 

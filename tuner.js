@@ -3,6 +3,11 @@ const STORAGE_TUNER_KEY = 'delights_chords_tuner_v1';
 const NOTE_NAMES_SHARP = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const NOTE_NAMES_FLAT  = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
 
+// Comfortable in-tune tolerance with hysteresis (matches 15.2% green center zone in styles.css)
+const IN_TUNE_ENTER_CENTS = 6;
+const IN_TUNE_EXIT_CENTS = 8;
+const IN_TUNE_HOLD_MS = 380;
+
 export const TUNING_PRESETS = {
   standard: {
     label: 'Standard',
@@ -97,6 +102,7 @@ const dom = {
   status: null,
   cents: null,
   needle: null,
+  meterCenter: null,
   badge: null,
   stringsRow: null,
   lockBtn: null,
@@ -114,6 +120,7 @@ const lastUi = {
   cents: null,
   needleLeft: null,
   needleInTune: null,
+  centerConfirmed: null,
   status: null,
   statusCls: null,
   badge: null,
@@ -131,15 +138,26 @@ const tunerState = {
 
   audioCtx: null,
   stream: null,
+  highpass: null,
+  lowpass: null,
   analyser: null,
   buffer: null,
   yinBuf: null,
   rafId: null,
   lastAnalyzeTs: 0,
   lastSignalTs: 0,
+
+  // Pitch smoothing, median filter & visual in-tune hysteresis
+  freqWindow: [],
+  jumpCandidateFreq: 0,
+  jumpHits: 0,
   smoothCents: 0,
   smoothFreq: 0,
   lastMatchedStr: null,
+  isInTune: false,
+  inTuneSinceTs: 0,
+  inTuneConfirmed: false,
+
   onToast: () => {},
   onWakeLockChange: () => {}
 };
@@ -151,6 +169,7 @@ function cacheDomRefs() {
   dom.status = $('tunerStatus');
   dom.cents = $('tunerCents');
   dom.needle = $('tunerNeedle');
+  dom.meterCenter = document.querySelector('#viewTuner .tuner-meter-center');
   dom.badge = $('tunerTargetBadge');
   dom.stringsRow = $('tunerStringsRow');
   dom.lockBtn = $('btnTunerLock');
@@ -221,6 +240,36 @@ function getIdleStatusMessage() {
   return lockedObj ? `Locked ${lockedObj.note} — tap Start Mic` : 'Tap Start Mic to tune';
 }
 
+function resetPitchTracking() {
+  tunerState.freqWindow = [];
+  tunerState.jumpCandidateFreq = 0;
+  tunerState.jumpHits = 0;
+  tunerState.smoothFreq = 0;
+  tunerState.smoothCents = 0;
+  tunerState.lastSignalTs = 0;
+  tunerState.lastMatchedStr = null;
+  tunerState.isInTune = false;
+  tunerState.inTuneSinceTs = 0;
+  tunerState.inTuneConfirmed = false;
+}
+
+function getMedianValue(arr) {
+  if (!arr.length) return 0;
+  const sorted = arr.slice().sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1
+    ? sorted[mid]
+    : (sorted[mid - 1] + sorted[mid]) * 0.5;
+}
+
+// Gentle center-magnified meter curve: ±6¢ maps cleanly to ±7.6% (15.2% center green zone)
+function centsToNeedlePercent(cents) {
+  const clamped = Math.max(-50, Math.min(50, cents));
+  const norm = Math.abs(clamped) / 50;
+  const offset = Math.sign(clamped) * Math.pow(norm, 0.85) * 46;
+  return `${(50 + offset).toFixed(1)}%`;
+}
+
 function freqToNoteInfo(freq, useFlats = false) {
   const midiFloat = 69 + 12 * Math.log2(freq / tunerState.a4);
   const midi = Math.round(midiFloat);
@@ -228,7 +277,7 @@ function freqToNoteInfo(freq, useFlats = false) {
   const noteName = names[((midi % 12) + 12) % 12];
   const octave = Math.floor(midi / 12) - 1;
   const exactFreq = tunerState.a4 * Math.pow(2, (midi - 69) / 12);
-  const cents = Math.round(1200 * Math.log2(freq / exactFreq));
+  const cents = 1200 * Math.log2(freq / exactFreq);
   return { noteName, octave, cents, midi };
 }
 
@@ -238,7 +287,7 @@ function findTargetString(freq) {
   if (tunerState.lockedStr !== null) {
     const locked = strings.find(s => s.str === tunerState.lockedStr);
     if (locked) {
-      const cents = Math.round(1200 * Math.log2(freq / locked.freq));
+      const cents = 1200 * Math.log2(freq / locked.freq);
       return { ...locked, cents, isLocked: true };
     }
   }
@@ -251,20 +300,20 @@ function findTargetString(freq) {
     const absCents = Math.abs(cents);
     if (absCents < bestAbsCents) {
       bestAbsCents = absCents;
-      best = { ...s, cents: Math.round(cents), isLocked: false };
+      best = { ...s, cents, isLocked: false };
     }
   }
   return best && bestAbsCents <= 220 ? best : null;
 }
 
-// YIN fundamental frequency estimator tuned for guitar range (62 Hz – 1050 Hz)
+// YIN fundamental frequency estimator tuned for filtered guitar range (62 Hz – 1050 Hz)
 function detectPitchYIN(buf, sampleRate) {
   let rmsSum = 0;
   for (let i = 0; i < buf.length; i++) {
     rmsSum += buf[i] * buf[i];
   }
   const rms = Math.sqrt(rmsSum / buf.length);
-  if (rms < 0.012) return null;
+  if (rms < 0.010) return null;
 
   const minLag = Math.max(2, Math.floor(sampleRate / 1050));
   const maxLag = Math.min(Math.floor(sampleRate / 62), Math.floor(buf.length / 2) - 1);
@@ -302,7 +351,7 @@ function detectPitchYIN(buf, sampleRate) {
   }
 
   if (bestTau === -1) {
-    let minVal = 0.24;
+    let minVal = 0.23;
     for (let tau = minLag; tau < maxLag; tau++) {
       if (yin[tau] < minVal) {
         minVal = yin[tau];
@@ -541,6 +590,10 @@ function resetTunerDisplay(message = null) {
       lastUi.needleInTune = false;
     }
   }
+  if (dom.meterCenter && lastUi.centerConfirmed !== false) {
+    dom.meterCenter.classList.remove('confirmed');
+    lastUi.centerConfirmed = false;
+  }
 
   clearStringHighlights();
   updateLockUI(true);
@@ -559,10 +612,7 @@ function resetTunerDisplay(message = null) {
 
 function applyStringLock(strNum) {
   tunerState.lockedStr = strNum;
-  tunerState.smoothFreq = 0;
-  tunerState.smoothCents = 0;
-  tunerState.lastSignalTs = 0;
-  tunerState.lastMatchedStr = null;
+  resetPitchTracking();
   resetTunerDisplay();
 }
 
@@ -580,14 +630,51 @@ function updateToggleButton() {
   }
 }
 
-function updatePitchUI(freq) {
+function updatePitchUI(freq, ts) {
   const preset = getPresetConfig();
-  const isJump = tunerState.smoothFreq <= 0 || Math.abs(freq - tunerState.smoothFreq) / tunerState.smoothFreq >= 0.08;
+  let didJump = false;
 
-  if (isJump) {
+  if (tunerState.smoothFreq <= 0) {
+    tunerState.freqWindow = [freq];
     tunerState.smoothFreq = freq;
+    tunerState.jumpHits = 0;
+    didJump = true;
   } else {
-    tunerState.smoothFreq = tunerState.smoothFreq * 0.65 + freq * 0.35;
+    const relDiff = Math.abs(freq - tunerState.smoothFreq) / tunerState.smoothFreq;
+    if (relDiff >= 0.08) {
+      // Guard against 1-frame pluck/harmonic spikes; require 2 agreeing frames to switch pitch
+      if (
+        tunerState.jumpCandidateFreq > 0 &&
+        Math.abs(freq - tunerState.jumpCandidateFreq) / tunerState.jumpCandidateFreq < 0.05
+      ) {
+        tunerState.jumpHits++;
+      } else {
+        tunerState.jumpCandidateFreq = freq;
+        tunerState.jumpHits = 1;
+      }
+
+      if (tunerState.jumpHits < 2) {
+        return;
+      }
+
+      tunerState.freqWindow = [tunerState.jumpCandidateFreq, freq];
+      tunerState.smoothFreq = freq;
+      tunerState.jumpCandidateFreq = 0;
+      tunerState.jumpHits = 0;
+      tunerState.isInTune = false;
+      tunerState.inTuneSinceTs = 0;
+      tunerState.inTuneConfirmed = false;
+      didJump = true;
+    } else {
+      tunerState.jumpCandidateFreq = 0;
+      tunerState.jumpHits = 0;
+      tunerState.freqWindow.push(freq);
+      if (tunerState.freqWindow.length > 5) {
+        tunerState.freqWindow.shift();
+      }
+      const medianFreq = getMedianValue(tunerState.freqWindow);
+      tunerState.smoothFreq = tunerState.smoothFreq * 0.72 + medianFreq * 0.28;
+    }
   }
 
   const target = findTargetString(tunerState.smoothFreq);
@@ -598,16 +685,38 @@ function updatePitchUI(freq) {
   const targetChanged = (target ? target.str : null) !== tunerState.lastMatchedStr;
   tunerState.lastMatchedStr = target ? target.str : null;
 
-  if (isJump || targetChanged) {
+  if (didJump || targetChanged) {
     tunerState.smoothCents = displayCents;
+    tunerState.isInTune = false;
+    tunerState.inTuneSinceTs = 0;
+    tunerState.inTuneConfirmed = false;
   } else {
-    tunerState.smoothCents = tunerState.smoothCents * 0.55 + displayCents * 0.45;
+    tunerState.smoothCents = tunerState.smoothCents * 0.68 + displayCents * 0.32;
   }
 
+  const absSmoothCents = Math.abs(tunerState.smoothCents);
   const roundedCents = Math.round(tunerState.smoothCents);
-  const inTune = Math.abs(roundedCents) <= 5;
-  const clamped = Math.max(-50, Math.min(50, tunerState.smoothCents));
-  const needlePct = `${(50 + (clamped / 50) * 46).toFixed(1)}%`;
+
+  // Hysteresis: enter green at ±6¢, hold green smoothly until drifting past ±8¢
+  if (tunerState.isInTune) {
+    if (absSmoothCents > IN_TUNE_EXIT_CENTS) {
+      tunerState.isInTune = false;
+      tunerState.inTuneSinceTs = 0;
+      tunerState.inTuneConfirmed = false;
+    }
+  } else if (absSmoothCents <= IN_TUNE_ENTER_CENTS) {
+    tunerState.isInTune = true;
+    tunerState.inTuneSinceTs = ts;
+    tunerState.inTuneConfirmed = false;
+  }
+
+  if (tunerState.isInTune && tunerState.inTuneSinceTs && ts - tunerState.inTuneSinceTs >= IN_TUNE_HOLD_MS) {
+    tunerState.inTuneConfirmed = true;
+  }
+
+  const inTune = tunerState.isInTune;
+  const confirmed = tunerState.inTuneConfirmed;
+  const needlePct = centsToNeedlePercent(tunerState.smoothCents);
 
   // Use matched string spelling when close to target so Eb/Db/Gb badge & note always match
   const useTargetSpelling = target && Math.abs(target.cents) <= 50;
@@ -651,10 +760,18 @@ function updatePitchUI(freq) {
     }
   }
 
+  if (dom.meterCenter && lastUi.centerConfirmed !== confirmed) {
+    dom.meterCenter.classList.toggle('confirmed', confirmed);
+    lastUi.centerConfirmed = confirmed;
+  }
+
   let statusText;
   let statusCls;
-  if (inTune) {
+  if (confirmed) {
     statusText = 'In Tune ✓';
+    statusCls = 'tuner-status in-tune confirmed';
+  } else if (inTune) {
+    statusText = 'In Tune';
     statusCls = 'tuner-status in-tune';
   } else if (roundedCents < 0) {
     statusText = 'Tune Up (Flat ♭)';
@@ -703,12 +820,9 @@ function analyzeLoop(ts) {
 
     if (freq) {
       tunerState.lastSignalTs = ts;
-      updatePitchUI(freq);
+      updatePitchUI(freq, ts);
     } else if (tunerState.lastSignalTs && ts - tunerState.lastSignalTs > 1600) {
-      tunerState.smoothFreq = 0;
-      tunerState.smoothCents = 0;
-      tunerState.lastSignalTs = 0;
-      tunerState.lastMatchedStr = null;
+      resetPitchTracking();
       resetTunerDisplay();
     }
   }
@@ -722,10 +836,7 @@ export function setTunerPreset(presetKey, options = {}) {
 
   tunerState.presetKey = presetKey;
   tunerState.lockedStr = null;
-  tunerState.smoothFreq = 0;
-  tunerState.smoothCents = 0;
-  tunerState.lastSignalTs = 0;
-  tunerState.lastMatchedStr = null;
+  resetPitchTracking();
   saveTunerPrefs();
 
   if (dom.presetSelect) {
@@ -797,22 +908,36 @@ export async function startTuner() {
     }
 
     const source = audioCtx.createMediaStreamSource(stream);
+
+    // Bandpass pre-filter: strip 50/60 Hz hum & high-frequency overtones before YIN
+    const highpass = audioCtx.createBiquadFilter();
+    highpass.type = 'highpass';
+    highpass.frequency.value = 65;
+    highpass.Q.value = 0.7;
+
+    const lowpass = audioCtx.createBiquadFilter();
+    lowpass.type = 'lowpass';
+    lowpass.frequency.value = 1050;
+    lowpass.Q.value = 0.7;
+
     const analyser = audioCtx.createAnalyser();
     analyser.fftSize = 4096;
     analyser.smoothingTimeConstant = 0;
-    source.connect(analyser);
+
+    source.connect(highpass);
+    highpass.connect(lowpass);
+    lowpass.connect(analyser);
 
     tunerState.stream = stream;
     tunerState.audioCtx = audioCtx;
+    tunerState.highpass = highpass;
+    tunerState.lowpass = lowpass;
     tunerState.analyser = analyser;
     tunerState.buffer = new Float32Array(analyser.fftSize);
     tunerState.yinBuf = new Float32Array(Math.floor(analyser.fftSize / 2) + 2);
     tunerState.running = true;
-    tunerState.smoothFreq = 0;
-    tunerState.smoothCents = 0;
     tunerState.lastAnalyzeTs = 0;
-    tunerState.lastSignalTs = 0;
-    tunerState.lastMatchedStr = null;
+    resetPitchTracking();
 
     updateToggleButton();
     resetTunerDisplay();
@@ -841,6 +966,13 @@ export function stopTuner() {
     cancelAnimationFrame(tunerState.rafId);
     tunerState.rafId = null;
   }
+  try {
+    tunerState.highpass?.disconnect();
+    tunerState.lowpass?.disconnect();
+  } catch {}
+  tunerState.highpass = null;
+  tunerState.lowpass = null;
+
   if (tunerState.stream) {
     tunerState.stream.getTracks().forEach(t => t.stop());
     tunerState.stream = null;
@@ -852,10 +984,7 @@ export function stopTuner() {
   tunerState.analyser = null;
   tunerState.buffer = null;
   tunerState.yinBuf = null;
-  tunerState.smoothFreq = 0;
-  tunerState.smoothCents = 0;
-  tunerState.lastSignalTs = 0;
-  tunerState.lastMatchedStr = null;
+  resetPitchTracking();
 
   updateToggleButton();
   resetTunerDisplay();
