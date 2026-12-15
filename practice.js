@@ -50,6 +50,10 @@ const STRUM_PRESETS = [
 ];
 
 const COMBINED_GROOVE_OPTIONS = [
+  { id: 'halfFolk', label: '2-Beat Folk (D- DU)', grid: '2/4', pattern: 'D- DU', beats: 2 },
+  { id: 'halfPop', label: '2-Beat Pop (D- D-)', grid: '2/4', pattern: 'D- D-', beats: 2 },
+  { id: 'halfDrive', label: '2-Beat Drive (DU DU)', grid: '2/4', pattern: 'DU DU', beats: 2 },
+  { id: 'halfChuck', label: '2-Beat Chuck (D- XU)', grid: '2/4', pattern: 'D- XU', beats: 2 },
   { id: 'folk8', label: '8th Folk (D- DU -U DU)', grid: '8th', pattern: 'D- DU -U DU', beats: 4 },
   { id: 'pop8', label: '8th Pop (D- D- DU DU)', grid: '8th', pattern: 'D- D- DU DU', beats: 4 },
   { id: 'rock8', label: '8th Rock (D- DU DU DU)', grid: '8th', pattern: 'D- DU DU DU', beats: 4 },
@@ -134,6 +138,69 @@ function pickNextChordIdx(currIdx, length, shuffle) {
   return next === currIdx ? (currIdx + 1) % length : next;
 }
 
+function parseTwoBeatGrooveInfo(pattern) {
+  const tokens = String(pattern || '')
+    .toUpperCase()
+    .replace(/[^DUX\-]/g, '')
+    .split('');
+  const labels = ['1', '&', '2', '&'];
+  const steps = labels.map((_, idx) => {
+    const ch = tokens[idx] || '-';
+    if (ch === 'D') return { code: 'D', type: 'down' };
+    if (ch === 'U') return { code: 'U', type: 'up' };
+    if (ch === 'X') return { code: 'X', type: 'mute' };
+    return { code: '-', type: 'rest' };
+  });
+  return {
+    grid: '2/4',
+    slotsPerBeat: 2,
+    totalSlots: 4,
+    labels,
+    steps
+  };
+}
+
+function getTwoBeatStrumIconSvg(type) {
+  if (type === 'down') {
+    return '<svg class="strum-svg" viewBox="0 0 16 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="3" x2="8" y2="16"/><polyline points="4,12 8,17 12,12"/></svg>';
+  }
+  if (type === 'up') {
+    return '<svg class="strum-svg" viewBox="0 0 16 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="17" x2="8" y2="4"/><polyline points="4,8 8,3 12,8"/></svg>';
+  }
+  if (type === 'mute') {
+    return '<svg class="strum-svg" viewBox="0 0 16 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="4" y1="6" x2="12" y2="14"/><line x1="12" y1="6" x2="4" y2="14"/></svg>';
+  }
+  return '<svg class="strum-svg" viewBox="0 0 16 20" fill="currentColor"><circle cx="8" cy="10" r="1.8"/></svg>';
+}
+
+function renderTwoBeatGrooveHtml(pattern) {
+  const info = parseTwoBeatGrooveInfo(pattern);
+  const slotsHtml = info.steps.map((step, idx) => {
+    const isBeatStart = idx % 2 === 0;
+    const isAltBeat = idx >= 2;
+    const cls = [
+      'strum-slot',
+      step.type,
+      isAltBeat ? 'alt-beat' : '',
+      idx > 0 && isBeatStart ? 'beat-start' : ''
+    ].filter(Boolean).join(' ');
+    return `
+      <div class="${cls}" data-strum-idx="${idx}">
+        <span class="strum-icon" aria-hidden="true">${getTwoBeatStrumIconSvg(step.type)}</span>
+        <span class="strum-beat${isBeatStart ? ' main-beat' : ''}">${info.labels[idx]}</span>
+      </div>
+    `;
+  }).join('');
+  return `<div class="strum-timeline" style="--strum-cols:4">${slotsHtml}</div>`;
+}
+
+function getCombinedGroovePlaybackInfo(groove) {
+  if (groove.grid === '2/4' || groove.beats === 2) {
+    return parseTwoBeatGrooveInfo(groove.pattern);
+  }
+  return getStrumPlaybackInfo(groove.pattern, groove.grid);
+}
+
 const pState = {
   initialized: false,
   drill: 'chords', // 'chords' | 'strum'
@@ -186,6 +253,7 @@ const pState = {
   timerActive: false,
   timerEndMs: 0,
   timerIntervalId: null,
+  chimeSuspendTimer: null,
   chordChangesCount: 0,
   hasStartedFirstChord: false,
   lastStrumLabel: '',
@@ -292,6 +360,13 @@ function clearVisualTimers() {
   pState.visualTimers.clear();
 }
 
+function clearChimeSuspendTimer() {
+  if (pState.chimeSuspendTimer) {
+    clearTimeout(pState.chimeSuspendTimer);
+    pState.chimeSuspendTimer = null;
+  }
+}
+
 function stopSessionTimer() {
   pState.timerActive = false;
   pState.timerEndMs = 0;
@@ -344,12 +419,12 @@ function setStrumReadout(text, isAccent = false) {
 }
 
 function getCombinedGrooveList() {
-  const wants3 = pState.beatsPerChord === 3;
-  const list = COMBINED_GROOVE_OPTIONS.filter(g => (wants3 ? g.beats === 3 : g.beats === 4));
-  if (pState.songGroove) {
+  const targetBeats = pState.beatsPerChord === 2 ? 2 : (pState.beatsPerChord === 3 ? 3 : 4);
+  const list = COMBINED_GROOVE_OPTIONS.filter(g => g.beats === targetBeats);
+  if (pState.songGroove && targetBeats !== 2) {
     const songMatches3 = pState.songGroove.grid === '3/4';
-    if ((wants3 && songMatches3) || (!wants3 && !songMatches3 && pState.songGroove.grid !== '6/8')) {
-      return [{ id: 'song', ...pState.songGroove }, ...list];
+    if ((targetBeats === 3 && songMatches3) || (targetBeats === 4 && !songMatches3 && pState.songGroove.grid !== '6/8')) {
+      return [{ id: 'song', ...pState.songGroove, beats: targetBeats }, ...list];
     }
   }
   return list;
@@ -485,10 +560,15 @@ function renderCombinedStrumSection() {
     select.value = active.id;
   }
   if (label) {
-    label.textContent = active.grid === '3/4' ? '3/4 Groove' : (active.grid === '16th' ? '16th Groove' : '8th Groove');
+    if (active.grid === '2/4' || active.beats === 2) label.textContent = '2-Beat Groove';
+    else if (active.grid === '3/4') label.textContent = '3/4 Groove';
+    else if (active.grid === '16th') label.textContent = '16th Groove';
+    else label.textContent = '8th Groove';
   }
   if (gridBox) {
-    gridBox.innerHTML = renderStrummingHtml(active.pattern, active.grid);
+    gridBox.innerHTML = (active.grid === '2/4' || active.beats === 2)
+      ? renderTwoBeatGrooveHtml(active.pattern)
+      : renderStrummingHtml(active.pattern, active.grid);
     pState.lastCombinedSlotIdx = -1;
   }
 }
@@ -768,9 +848,18 @@ function scheduleTone(time, { freq = 880, peak = 0.55, duration = 0.04, type = '
 }
 
 function playCompletionChime(clickEnabled) {
-  if (!clickEnabled || !pState.audioCtx) return;
+  clearChimeSuspendTimer();
+  const ctx = pState.audioCtx;
+  if (!ctx) return;
+
+  if (!clickEnabled) {
+    if (ctx.state === 'running') {
+      ctx.suspend().catch(() => {});
+    }
+    return;
+  }
+
   try {
-    const ctx = pState.audioCtx;
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
     const now = ctx.currentTime + 0.02;
     const notes = [880, 1174.66];
@@ -787,6 +876,14 @@ function playCompletionChime(clickEnabled) {
       osc.start(t);
       osc.stop(t + 0.18);
     });
+
+    // Suspend AudioContext cleanly once the completion chime finishes ringing
+    pState.chimeSuspendTimer = setTimeout(() => {
+      pState.chimeSuspendTimer = null;
+      if (!pState.running && pState.audioCtx && pState.audioCtx.state === 'running') {
+        pState.audioCtx.suspend().catch(() => {});
+      }
+    }, 420);
   } catch {}
 }
 
@@ -960,7 +1057,7 @@ function schedulerTick() {
   let scheduled = 0;
   if (pState.runningDrill === 'chords') {
     const grooveInfo = pState.chordWithStrum
-      ? getStrumPlaybackInfo(getActiveCombinedGroove().pattern, getActiveCombinedGroove().grid)
+      ? getCombinedGroovePlaybackInfo(getActiveCombinedGroove())
       : null;
     const slotsPerBeat = grooveInfo ? grooveInfo.slotsPerBeat : 1;
     const subStepDur = (60.0 / pState.chordBpm) / slotsPerBeat;
@@ -1077,6 +1174,7 @@ function getCountInBeats(drill) {
 }
 
 function startPractice(drill) {
+  clearChimeSuspendTimer();
   if (pState.running) stopPractice();
 
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -1123,6 +1221,7 @@ function startPractice(drill) {
 
 export function stopPractice(options = {}) {
   const { preserveReadout = false, suspendAudio = true } = options;
+  clearChimeSuspendTimer();
   if (!pState.running) return;
   pState.running = false;
   pState.runningDrill = null;
@@ -1196,7 +1295,9 @@ export function loadSongIntoPractice({
     }
     if (timeSig === '3/4') {
       pState.beatsPerChord = 3;
-    } else if (pState.beatsPerChord === 3) {
+    } else if (timeSig === '2/4') {
+      pState.beatsPerChord = 2;
+    } else if (pState.beatsPerChord === 3 || pState.beatsPerChord === 2) {
       pState.beatsPerChord = 4;
     }
     resetChordOrderState();

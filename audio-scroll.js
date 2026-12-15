@@ -19,10 +19,13 @@ const audioState = {
   mode: null, // 'sound' | 'chord'
   audioCtx: null,
   stream: null,
+  highpass: null,
+  lowpass: null,
   analyser: null,
   timeBuf: null,
   freqBuf: null,
   chromaBuf: new Float32Array(12),
+  bassChromaBuf: new Float32Array(12),
   rafId: null,
   lastFrameTs: 0,
 
@@ -31,11 +34,11 @@ const audioState = {
   lastLoudTs: 0,
   noiseFloor: 0.008,
 
-  // Chord-by-chord + repeat-aware + pair catch-up & stuck-recovery state
+  // Chord-by-chord + repeat-aware + pair catch-up & safe recovery state
   container: null,
   pitchOffset: 0,
-  chordSteps: [], // [{ chordEl, lineEl, name, vec, pass, totalPasses }]
-  uniqueTemplates: [], // [{ name, vec }]
+  chordSteps: [], // [{ chordEl, lineEl, name, tpl, pass, totalPasses }]
+  uniqueTemplates: [], // [{ name, tpl }]
   currentStepIdx: -1,
   activeLineEl: null,
   activeChordEl: null,
@@ -44,14 +47,16 @@ const audioState = {
   manualSyncTimer: null,
   candidateKey: '',
   candidateHits: 0,
+  candidateMisses: 0,
   lastShownStatus: '',
 
-  // Rolling detected-chord history for 2-chord pair catch-up & stuck recovery
+  // Rolling detected-chord history (consumed on every advance to prevent cascade skips)
   stableCandidateName: '',
   stableCandidateHits: 0,
   prevStableChord: '',
   lastStableChord: '',
   lastStableChangeTs: 0,
+  hasLeftCurrentChord: false,
   playingSinceAdvanceMs: 0,
   lastActiveRmsTs: 0,
 
@@ -136,30 +141,47 @@ function buildChordTemplate(chordName, pitchOffset = 0) {
     vec[(root + 9) % 12] = Math.max(vec[(root + 9) % 12], 0.45);
   }
 
+  let bassPc = root;
   if (bassRaw !== undefined) {
-    const bass = ((bassRaw + pitchOffset) % 12 + 12) % 12;
-    vec[bass] = Math.max(vec[bass], 0.85);
+    bassPc = ((bassRaw + pitchOffset) % 12 + 12) % 12;
+    vec[bassPc] = Math.max(vec[bassPc], 0.85);
   }
 
-  // L2 normalize template
+  const inChordMask = new Uint8Array(12);
   let norm = 0;
-  for (let i = 0; i < 12; i++) norm += vec[i] * vec[i];
+  for (let i = 0; i < 12; i++) {
+    if (vec[i] >= 0.35) inChordMask[i] = 1;
+    norm += vec[i] * vec[i];
+  }
   norm = Math.sqrt(norm) || 1;
   for (let i = 0; i < 12; i++) vec[i] /= norm;
 
-  return vec;
+  return { vec, inChordMask, rootPc: root, bassPc };
 }
 
-function cosineSimilarity(a, b) {
+function scoreChord(chroma, bassChroma, tpl) {
   let dot = 0;
-  for (let i = 0; i < 12; i++) dot += a[i] * b[i];
-  return dot;
+  let outEnergy = 0;
+  const vec = tpl.vec;
+  const mask = tpl.inChordMask;
+
+  for (let i = 0; i < 12; i++) {
+    const c = chroma[i];
+    dot += c * vec[i];
+    if (!mask[i]) outEnergy += c * c;
+  }
+
+  const bassBonus = bassChroma ? bassChroma[tpl.bassPc] * 0.10 : 0;
+  const outPenalty = outEnergy * 0.16;
+  return Math.max(0, Math.min(1, dot + bassBonus - outPenalty));
 }
 
-// Log-compressed chromagram so 3rds/5ths on 4-string chords (Dm, D) stay balanced against bass strings
-function computeChromagram(freqDb, sampleRate, fftSize) {
+// Dual-band chromagram: gentle power curve for full chord + dedicated 75-260 Hz bass register
+function computeDualChromagram(freqDb, sampleRate, fftSize) {
   const chroma = audioState.chromaBuf;
+  const bassChroma = audioState.bassChromaBuf;
   chroma.fill(0);
+  bassChroma.fill(0);
 
   const binHz = sampleRate / fftSize;
   const minBin = Math.max(1, Math.floor(75 / binHz));
@@ -171,9 +193,7 @@ function computeChromagram(freqDb, sampleRate, fftSize) {
   }
   if (maxDb < -72) return null;
 
-  const dbFloor = Math.max(-84, maxDb - 30);
-  const floorLin = Math.pow(10, (dbFloor - maxDb) / 20);
-  const floorComp = Math.log1p(floorLin * 18);
+  const dbFloor = Math.max(-84, maxDb - 28);
 
   for (let k = minBin; k <= maxBin; k++) {
     const db = freqDb[k];
@@ -183,20 +203,32 @@ function computeChromagram(freqDb, sampleRate, fftSize) {
     const midi = 69 + 12 * Math.log2(hz / 440);
     const pc = ((Math.round(midi) % 12) + 12) % 12;
 
-    // Weight fundamentals (80–580 Hz) higher than upper harmonics
-    const bandWeight = hz <= 580 ? 1.0 : (hz <= 980 ? 0.65 : 0.35);
     const lin = Math.pow(10, (db - maxDb) / 20);
-    const comp = Math.max(0, Math.log1p(lin * 18) - floorComp);
-    chroma[pc] += comp * bandWeight;
+    const val = Math.pow(lin, 0.72);
+    const bandWeight = hz <= 580 ? 1.0 : (hz <= 980 ? 0.60 : 0.30);
+    chroma[pc] += val * bandWeight;
+
+    if (hz <= 260) {
+      bassChroma[pc] += val;
+    }
   }
 
   let norm = 0;
   for (let i = 0; i < 12; i++) norm += chroma[i] * chroma[i];
   norm = Math.sqrt(norm);
   if (norm < 1e-5) return null;
-
   for (let i = 0; i < 12; i++) chroma[i] /= norm;
-  return chroma;
+
+  let bassNorm = 0;
+  for (let i = 0; i < 12; i++) bassNorm += bassChroma[i] * bassChroma[i];
+  bassNorm = Math.sqrt(bassNorm);
+  let hasBass = false;
+  if (bassNorm >= 1e-4) {
+    for (let i = 0; i < 12; i++) bassChroma[i] /= bassNorm;
+    hasBass = true;
+  }
+
+  return { chroma, bassChroma: hasBass ? bassChroma : null };
 }
 
 function computeRms(timeBuf) {
@@ -224,11 +256,13 @@ function emitStatus(text, state) {
 function resetChordTrackingHistory() {
   audioState.candidateKey = '';
   audioState.candidateHits = 0;
+  audioState.candidateMisses = 0;
   audioState.stableCandidateName = '';
   audioState.stableCandidateHits = 0;
   audioState.prevStableChord = '';
   audioState.lastStableChord = '';
   audioState.lastStableChangeTs = 0;
+  audioState.hasLeftCurrentChord = false;
   audioState.playingSinceAdvanceMs = 0;
   audioState.lastActiveRmsTs = 0;
 }
@@ -312,13 +346,13 @@ export function refreshAudioScrollTargets(container = audioState.container, pitc
         const name = (chordEl.dataset.chord || '').trim();
         if (!name) return;
 
-        let vec = templateMap.get(name);
-        if (!vec) {
-          vec = buildChordTemplate(name, audioState.pitchOffset);
-          if (!vec) return;
-          templateMap.set(name, vec);
+        let tpl = templateMap.get(name);
+        if (!tpl) {
+          tpl = buildChordTemplate(name, audioState.pitchOffset);
+          if (!tpl) return;
+          templateMap.set(name, tpl);
         }
-        lineEntries.push({ chordEl, lineEl, name, vec });
+        lineEntries.push({ chordEl, lineEl, name, tpl });
       });
 
       if (!lineEntries.length) return;
@@ -339,7 +373,7 @@ export function refreshAudioScrollTargets(container = audioState.container, pitc
   }
 
   audioState.chordSteps = steps;
-  audioState.uniqueTemplates = Array.from(templateMap.entries()).map(([name, vec]) => ({ name, vec }));
+  audioState.uniqueTemplates = Array.from(templateMap.entries()).map(([name, tpl]) => ({ name, tpl }));
 
   if (audioState.running && audioState.mode === 'chord' && steps.length) {
     syncStepIndexToViewport();
@@ -423,11 +457,11 @@ export function syncAudioScrollToElement(targetEl) {
 }
 
 // Return only confident song-chord matches; ignore low-confidence noise to prevent status jitter
-function getBestConfidentChord(chroma) {
+function getBestConfidentChord(chroma, bassChroma) {
   let bestScore = -1;
   let bestName = '';
   for (const t of audioState.uniqueTemplates) {
-    const s = cosineSimilarity(chroma, t.vec);
+    const s = scoreChord(chroma, bassChroma, t.tpl);
     if (s > bestScore) {
       bestScore = s;
       bestName = t.name;
@@ -436,10 +470,10 @@ function getBestConfidentChord(chroma) {
   return bestScore >= 0.68 ? bestName : '';
 }
 
-function recordStableChord(detectedName, ts) {
+function recordStableChord(detectedName, curStepName, ts) {
   if (!detectedName) {
-    audioState.stableCandidateHits = Math.max(0, audioState.stableCandidateHits - 1);
-    if (audioState.stableCandidateHits === 0) audioState.stableCandidateName = '';
+    audioState.stableCandidateHits = 0;
+    audioState.stableCandidateName = '';
     return;
   }
 
@@ -450,12 +484,28 @@ function recordStableChord(detectedName, ts) {
     audioState.stableCandidateHits = 1;
   }
 
-  if (audioState.stableCandidateHits >= 2 && audioState.lastStableChord !== detectedName) {
+  // Require 3 steady frames (~165ms) before recording a chord transition
+  if (audioState.stableCandidateHits >= 3 && audioState.lastStableChord !== detectedName) {
     if (audioState.lastStableChord) {
       audioState.prevStableChord = audioState.lastStableChord;
     }
     audioState.lastStableChord = detectedName;
     audioState.lastStableChangeTs = ts;
+    if (detectedName !== curStepName) {
+      audioState.hasLeftCurrentChord = true;
+    }
+  }
+}
+
+function handleCandidateMiss() {
+  if (audioState.candidateHits <= 0) return;
+  // Tolerate 1 transient strum-noise frame; reset cleanly on 2 consecutive misses
+  if (audioState.candidateMisses === 0) {
+    audioState.candidateMisses = 1;
+  } else {
+    audioState.candidateHits = 0;
+    audioState.candidateKey = '';
+    audioState.candidateMisses = 0;
   }
 }
 
@@ -463,7 +513,7 @@ function processSoundFrame(ts, rms) {
   if (rms < audioState.noiseFloor * 1.4) {
     audioState.noiseFloor = audioState.noiseFloor * 0.96 + rms * 0.04;
   }
-  const threshold = Math.max(0.016, Math.min(0.06, audioState.noiseFloor * 2.4));
+  const threshold = Math.max(0.015, Math.min(0.06, audioState.noiseFloor * 2.4));
 
   if (rms >= threshold) {
     audioState.lastLoudTs = ts;
@@ -482,10 +532,9 @@ function processSoundFrame(ts, rms) {
 function processChordFrame(ts, rms) {
   if (ts < audioState.manualPauseUntil) return;
 
-  if (rms < 0.013) {
+  if (rms < 0.011) {
     audioState.lastActiveRmsTs = 0;
-    audioState.candidateHits = Math.max(0, audioState.candidateHits - 1);
-    if (audioState.candidateHits === 0) audioState.candidateKey = '';
+    handleCandidateMiss();
     const cur = audioState.chordSteps[audioState.currentStepIdx];
     const idleLabel = cur && cur.totalPasses > 1
       ? `🎤 Listen (${cur.pass}/${cur.totalPasses})`
@@ -503,20 +552,24 @@ function processChordFrame(ts, rms) {
   audioState.lastActiveRmsTs = ts;
 
   audioState.analyser.getFloatFrequencyData(audioState.freqBuf);
-  const chroma = computeChromagram(
+  const dual = computeDualChromagram(
     audioState.freqBuf,
     audioState.audioCtx.sampleRate,
     audioState.analyser.fftSize
   );
-  if (!chroma) return;
+  if (!dual) {
+    handleCandidateMiss();
+    return;
+  }
 
   if (!audioState.chordSteps.length) return;
 
+  const { chroma, bassChroma } = dual;
   const curIdx = Math.max(0, audioState.currentStepIdx);
   const curStep = audioState.chordSteps[curIdx];
 
-  const detectedLabel = getBestConfidentChord(chroma);
-  recordStableChord(detectedLabel, ts);
+  const detectedLabel = getBestConfidentChord(chroma, bassChroma);
+  recordStableChord(detectedLabel, curStep.name, ts);
 
   if (detectedLabel) {
     const suffix = curStep && curStep.totalPasses > 1 ? ` (${curStep.pass}/${curStep.totalPasses})` : '';
@@ -526,14 +579,14 @@ function processChordFrame(ts, rms) {
   const next1 = audioState.chordSteps[curIdx + 1];
   if (!next1) return;
 
-  const curScore = cosineSimilarity(chroma, curStep.vec);
-  const next1Score = cosineSimilarity(chroma, next1.vec);
+  const curScore = scoreChord(chroma, bassChroma, curStep.tpl);
+  const next1Score = scoreChord(chroma, bassChroma, next1.tpl);
   const elapsed = ts - audioState.lastAdvanceTs;
-  const hasRecentTransition = Boolean(
+  const hasFreshTransition = Boolean(
     audioState.prevStableChord &&
     audioState.lastStableChord &&
     audioState.prevStableChord !== audioState.lastStableChord &&
-    (ts - audioState.lastStableChangeTs) <= 6000
+    (ts - audioState.lastStableChangeTs) <= 4500
   );
 
   let chosenIdx = -1;
@@ -542,21 +595,20 @@ function processChordFrame(ts, rms) {
   // 1. Primary sequential check: next chord (+1)
   const sameAsCur = next1.name === curStep.name;
   if (!sameAsCur) {
-    if (next1Score >= 0.70 && next1Score >= curScore + 0.04 && elapsed >= 280) {
+    if (next1Score >= 0.70 && next1Score >= curScore + 0.06 && elapsed >= 300) {
       chosenIdx = curIdx + 1;
       requiredHits = 3;
     }
-  } else if (next1Score >= 0.76 && elapsed >= 2000) {
+  } else if (next1Score >= 0.76 && elapsed >= 2200) {
     chosenIdx = curIdx + 1;
     requiredHits = 4;
   }
 
-  // 2. Smart lookahead (+2, +3, +4) with 2-chord pair catch-up (handles e.g. C -> Dm -> C -> D)
+  // 2. Smart catch-up lookahead (+2 or +3) with consumed pair confirmation (handles C -> Dm -> C -> D without cascading)
   if (chosenIdx === -1) {
     const lookaheadRules = [
-      { offset: 2, minMs: 600, pairMs: 450, minScore: 0.76, pairScore: 0.72, curMargin: 0.07, pairCurMargin: 0.04, n1Margin: 0.05, pairN1Margin: 0.02, hits: 4, pairHits: 3 },
-      { offset: 3, minMs: 950, pairMs: 700, minScore: 0.78, pairScore: 0.73, curMargin: 0.08, pairCurMargin: 0.04, n1Margin: 0.05, pairN1Margin: 0.02, hits: 4, pairHits: 3 },
-      { offset: 4, minMs: 1500, pairMs: 1050, minScore: 0.80, pairScore: 0.74, curMargin: 0.09, pairCurMargin: 0.05, n1Margin: 0.06, pairN1Margin: 0.03, hits: 5, pairHits: 4 }
+      { offset: 2, minMs: 750, pairMs: 550, minScore: 0.78, pairScore: 0.74, curMargin: 0.12, pairCurMargin: 0.08, n1Margin: 0.06, pairN1Margin: 0.04, hits: 4, pairHits: 3 },
+      { offset: 3, minMs: 1200, pairMs: 850, minScore: 0.81, pairScore: 0.76, curMargin: 0.14, pairCurMargin: 0.10, n1Margin: 0.07, pairN1Margin: 0.05, hits: 5, pairHits: 4 }
     ];
 
     for (const rule of lookaheadRules) {
@@ -565,19 +617,19 @@ function processChordFrame(ts, rms) {
       if (!cand) break;
 
       const prevStep = audioState.chordSteps[idx - 1];
-      const pairMatch = hasRecentTransition &&
+      const pairMatch = hasFreshTransition &&
         prevStep &&
         prevStep.name === audioState.prevStableChord &&
         cand.name === audioState.lastStableChord &&
         detectedLabel === cand.name;
 
-      const candScore = cosineSimilarity(chroma, cand.vec);
+      const candScore = scoreChord(chroma, bassChroma, cand.tpl);
 
-      // Allow jumping to a step with the same name as curStep ONLY when confirmed by a recent pair transition
+      // Jumping to a same-name chord is ONLY allowed after genuinely leaving curStep (cur -> other -> cur)
       if (cand.name === curStep.name) {
-        if (pairMatch && elapsed >= rule.pairMs && candScore >= rule.pairScore) {
+        if (audioState.hasLeftCurrentChord && pairMatch && elapsed >= rule.pairMs + 150 && candScore >= rule.pairScore) {
           chosenIdx = idx;
-          requiredHits = rule.pairHits;
+          requiredHits = 4;
           break;
         }
         continue;
@@ -607,14 +659,16 @@ function processChordFrame(ts, rms) {
     }
   }
 
-  // 3. Stuck Auto-Recovery: if actively playing for ~5s without advancing, re-sync via A -> B pair in next 2..8 chords
+  // 3. Safe Stuck Auto-Recovery: only if actively playing ~5s, no longer on curStep, and a fresh distinct A -> B pair matches +2..+6
   if (
     chosenIdx === -1 &&
-    audioState.playingSinceAdvanceMs >= 4800 &&
-    hasRecentTransition &&
-    (ts - audioState.lastStableChangeTs) <= 4000
+    audioState.playingSinceAdvanceMs >= 5000 &&
+    curScore < 0.60 &&
+    hasFreshTransition &&
+    audioState.lastStableChord !== curStep.name &&
+    (ts - audioState.lastStableChangeTs) <= 3500
   ) {
-    const maxIdx = Math.min(audioState.chordSteps.length - 1, curIdx + 8);
+    const maxIdx = Math.min(audioState.chordSteps.length - 1, curIdx + 6);
     for (let idx = curIdx + 2; idx <= maxIdx; idx++) {
       const cand = audioState.chordSteps[idx];
       const prevStep = audioState.chordSteps[idx - 1];
@@ -624,10 +678,10 @@ function processChordFrame(ts, rms) {
         cand.name === audioState.lastStableChord &&
         detectedLabel === cand.name
       ) {
-        const candScore = cosineSimilarity(chroma, cand.vec);
-        if (candScore >= 0.72) {
+        const candScore = scoreChord(chroma, bassChroma, cand.tpl);
+        if (candScore >= 0.75 && candScore >= curScore + 0.14) {
           chosenIdx = idx;
-          requiredHits = 3;
+          requiredHits = 4;
           break;
         }
       }
@@ -639,24 +693,22 @@ function processChordFrame(ts, rms) {
     const key = `${chosenIdx}:${targetStep.name}`;
     if (audioState.candidateKey === key) {
       audioState.candidateHits++;
+      audioState.candidateMisses = 0;
     } else {
       audioState.candidateKey = key;
       audioState.candidateHits = 1;
+      audioState.candidateMisses = 0;
     }
 
     if (audioState.candidateHits >= requiredHits) {
-      audioState.candidateHits = 0;
-      audioState.candidateKey = '';
+      // Consume pair & candidate state immediately on advance so repeated chord loops never cascade-skip
+      resetChordTrackingHistory();
       audioState.lastAdvanceTs = ts;
       setActiveStep(chosenIdx, true);
       emitStatus(formatStepStatus(targetStep), 'active-match');
     }
   } else {
-    // Decay gracefully on transient strum/pick noise instead of resetting progress to 0
-    audioState.candidateHits = Math.max(0, audioState.candidateHits - 1);
-    if (audioState.candidateHits === 0) {
-      audioState.candidateKey = '';
-    }
+    handleCandidateMiss();
   }
 }
 
@@ -757,13 +809,30 @@ export async function startAudioScroll({
     }
 
     const source = audioCtx.createMediaStreamSource(stream);
+
+    // Bandpass pre-filter: remove AC hum / air rumble and high-frequency vocal sibilance
+    const highpass = audioCtx.createBiquadFilter();
+    highpass.type = 'highpass';
+    highpass.frequency.value = 75;
+    highpass.Q.value = 0.7;
+
+    const lowpass = audioCtx.createBiquadFilter();
+    lowpass.type = 'lowpass';
+    lowpass.frequency.value = activeMode === 'chord' ? 1400 : 4000;
+    lowpass.Q.value = 0.7;
+
     const analyser = audioCtx.createAnalyser();
     analyser.fftSize = activeMode === 'chord' ? 8192 : 2048;
     analyser.smoothingTimeConstant = activeMode === 'chord' ? 0.50 : 0.3;
-    source.connect(analyser);
+
+    source.connect(highpass);
+    highpass.connect(lowpass);
+    lowpass.connect(analyser);
 
     audioState.stream = stream;
     audioState.audioCtx = audioCtx;
+    audioState.highpass = highpass;
+    audioState.lowpass = lowpass;
     audioState.analyser = analyser;
     audioState.timeBuf = new Float32Array(analyser.fftSize);
     audioState.freqBuf = new Float32Array(analyser.frequencyBinCount);
@@ -821,6 +890,13 @@ export function stopAudioScroll() {
     cancelAnimationFrame(audioState.rafId);
     audioState.rafId = null;
   }
+  try {
+    audioState.highpass?.disconnect();
+    audioState.lowpass?.disconnect();
+  } catch {}
+  audioState.highpass = null;
+  audioState.lowpass = null;
+
   if (audioState.stream) {
     audioState.stream.getTracks().forEach(t => t.stop());
     audioState.stream = null;

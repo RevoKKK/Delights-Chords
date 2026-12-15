@@ -306,7 +306,7 @@ function findTargetString(freq) {
   return best && bestAbsCents <= 220 ? best : null;
 }
 
-// YIN fundamental frequency estimator tuned for filtered guitar range (62 Hz – 1050 Hz)
+// YIN fundamental frequency estimator with acoustic low-string (E2/A2) sub-harmonic octave guard
 function detectPitchYIN(buf, sampleRate) {
   let rmsSum = 0;
   for (let i = 0; i < buf.length; i++) {
@@ -361,6 +361,39 @@ function detectPitchYIN(buf, sampleRate) {
   }
 
   if (bestTau === -1) return null;
+
+  // Sub-harmonic octave guard: on acoustic low strings (D2/E2/A2), a loud 2nd harmonic can trigger
+  // an early dip while the true fundamental at 2*tau produces a strictly deeper YIN minimum.
+  const subCenter = bestTau * 2;
+  if (subCenter < maxLag - 2) {
+    const searchRadius = Math.max(2, Math.round(subCenter * 0.03));
+    const lo = Math.max(minLag, subCenter - searchRadius);
+    const hi = Math.min(maxLag - 1, subCenter + searchRadius);
+
+    let subTau = -1;
+    let subMin = 1;
+    for (let t = lo; t <= hi; t++) {
+      if (yin[t] < subMin) {
+        subMin = yin[t];
+        subTau = t;
+      }
+    }
+
+    if (subTau > 0) {
+      const bestVal = yin[bestTau];
+      const detectedFreq = sampleRate / bestTau;
+      const lockedObj = getLockedStringObj();
+      const matchesLockedOctave = Boolean(
+        lockedObj &&
+        Math.abs(1200 * Math.log2(detectedFreq / (lockedObj.freq * 2))) <= 120 &&
+        subMin < 0.20
+      );
+
+      if (matchesLockedOctave || (bestVal > 0.035 && subMin < bestVal * 0.68 && subMin < 0.12)) {
+        bestTau = subTau;
+      }
+    }
+  }
 
   // Parabolic interpolation for sub-sample precision
   let betterTau = bestTau;
@@ -909,10 +942,10 @@ export async function startTuner() {
 
     const source = audioCtx.createMediaStreamSource(stream);
 
-    // Bandpass pre-filter: strip 50/60 Hz hum & high-frequency overtones before YIN
+    // Bandpass pre-filter: strip 50 Hz hum & high-frequency overtones while keeping Drop D (73.4 Hz) strong
     const highpass = audioCtx.createBiquadFilter();
     highpass.type = 'highpass';
-    highpass.frequency.value = 65;
+    highpass.frequency.value = 58;
     highpass.Q.value = 0.7;
 
     const lowpass = audioCtx.createBiquadFilter();
