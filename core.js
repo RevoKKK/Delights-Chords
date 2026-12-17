@@ -127,6 +127,7 @@ const state = {
   directLibrarySong: null, // Fallback for ?lib=... before library snapshot arrives
   sharedSong: null,
   loadingSharedLink: false,
+  savingSong: false,
 
   // Chords tab state (Browse | Practice)
   chordsMode: 'browse', // 'browse' | 'practice'
@@ -146,6 +147,8 @@ const state = {
   edLastStrumGrid: 'auto',
   lastEditorUsedChordsSig: '',
   editorSnapshot: '',
+  edSelStart: 0,
+  edSelEnd: 0,
 
   // History & Modal navigation state
   historyDepth: 0,
@@ -1666,6 +1669,7 @@ async function removeSong(songId, source = 'personal') {
 }
 
 async function copyCurrentSongToLibrary() {
+  if (state.savingSong) return;
   const song = getActiveSong();
   if (!song || !isAdmin() || state.sharedSong || song.source !== 'personal') return;
 
@@ -1677,6 +1681,7 @@ async function copyCurrentSongToLibrary() {
   });
   if (!ok) return;
 
+  state.savingSong = true;
   try {
     const libraryCopy = normalizeSong({
       ...song,
@@ -1693,6 +1698,8 @@ async function copyCurrentSongToLibrary() {
   } catch (err) {
     console.error('Copy to library failed:', err);
     showToast(`Copy failed: ${err?.code || err?.message || 'Permission denied'}`);
+  } finally {
+    state.savingSong = false;
   }
 }
 
@@ -2855,6 +2862,13 @@ function isEditorDirty() {
   return state.view === 'editor' && Boolean(state.editorSnapshot) && getEditorFormSnapshot() !== state.editorSnapshot;
 }
 
+function syncEditorCursorTracking() {
+  const ed = $('edContent');
+  if (!ed) return;
+  state.edSelStart = ed.selectionStart ?? ed.value.length;
+  state.edSelEnd = ed.selectionEnd ?? state.edSelStart;
+}
+
 function updateTapHistoryUI() {
   if ($('btnTapUndo')) $('btnTapUndo').disabled = state.tapUndoStack.length === 0;
   if ($('btnTapRedo')) $('btnTapRedo').disabled = state.tapRedoStack.length === 0;
@@ -2906,6 +2920,7 @@ function transposeEditorSheet(semitones) {
 
   $('edKey').value = nextKey;
   $('edContent').value = transposeSongContent($('edContent').value, semitones, useFlats);
+  syncEditorCursorTracking();
   clearTapHistory();
 
   const tapParsed = parseChordToken(state.tapActiveChord);
@@ -2963,6 +2978,8 @@ function openEditor(song = null, options = {}) {
   $('edTags').value = song ? song.tags.join(', ') : '';
   $('edNotes').value = song ? song.notes : '';
   $('edContent').value = song ? song.content : '';
+  state.edSelStart = $('edContent').value.length;
+  state.edSelEnd = state.edSelStart;
   renderEditorStrumPreview();
 
   const keyChords = getChordsForKey($('edKey').value || 'G');
@@ -3031,10 +3048,11 @@ function renderQuickChordChips() {
   const barButtons = inTap
     ? []
     : [
-        '<button type="button" class="quick-chip chip-meta" data-insert="| " title="Insert bar divider (Intro, Verse, Chorus & Solo)">| Bar</button>',
-        '<button type="button" class="quick-chip chip-meta" data-insert="/ " title="Insert beat hold slash inside a bar (e.g. | [G] / [Em] [D] |)">/ Beat</button>',
-        '<button type="button" class="quick-chip chip-meta" data-insert="|:  :|" data-caret-back="3" title="Insert universal repeat barlines (repeats 2x automatically)">|: :|</button>',
-        '<button type="button" class="quick-chip chip-meta" data-insert="|| " title="Insert double barline (end of section)">||</button>'
+        '<button type="button" class="quick-chip chip-meta" data-insert="|" data-smart-bar="1" title="Insert bar divider without extra spaces">| Bar</button>',
+        '<button type="button" class="quick-chip chip-meta" data-insert="/" title="Insert beat hold slash inside a bar (e.g. |[G]/[Em][D]|)">/ Beat</button>',
+        '<button type="button" class="quick-chip chip-meta" data-insert="|::|" data-caret-back="2" title="Insert universal repeat barlines (repeats 2x automatically)">|: :|</button>',
+        '<button type="button" class="quick-chip chip-meta" data-insert="||" title="Insert double barline (end of section)">||</button>',
+        '<button type="button" class="quick-chip chip-meta" data-insert="{c: }" data-caret-back="1" title="Insert performance note / comment ({c: ...})">Note</button>'
       ];
 
   const metaButtons = inTap
@@ -3044,22 +3062,90 @@ function renderQuickChordChips() {
   $('quickChordChips').innerHTML = [...chordButtons, ...artButtons, ...barButtons, ...metaButtons].join('');
 }
 
-function insertAtCursor(textarea, text, caretBack = 0) {
-  const start = textarea.selectionStart ?? textarea.value.length;
-  const end = textarea.selectionEnd ?? textarea.value.length;
-  const before = textarea.value.slice(0, start);
+// Insert at last cursor position without popping up mobile keyboard or jumping the sticky preset bar
+function insertAtCursor(textarea, text, caretBack = 0, options = {}) {
+  const { smartBar = false } = options;
+  const wasFocused = document.activeElement === textarea;
+  const prevScrollY = window.scrollY;
+  const prevTaScrollTop = textarea.scrollTop;
+
+  const rawStart = wasFocused
+    ? (textarea.selectionStart ?? textarea.value.length)
+    : (Number.isFinite(state.edSelStart) ? state.edSelStart : (textarea.selectionStart ?? textarea.value.length));
+  const rawEnd = wasFocused
+    ? (textarea.selectionEnd ?? rawStart)
+    : (Number.isFinite(state.edSelEnd) ? state.edSelEnd : (textarea.selectionEnd ?? rawStart));
+
+  const start = Math.max(0, Math.min(textarea.value.length, rawStart));
+  const end = Math.max(start, Math.min(textarea.value.length, rawEnd));
+
+  let before = textarea.value.slice(0, start);
   const after = textarea.value.slice(end);
-  textarea.value = before + text + after;
-  const nextPos = Math.max(start, start + text.length - caretBack);
-  textarea.focus();
-  textarea.setSelectionRange(nextPos, nextPos);
+  let insertText = text;
+
+  // Prevent accidental duplicate "| |" when tapping | Bar directly after a single barline
+  if (smartBar && insertText === '|') {
+    if (/(?:^|[^|])\|\s*$/.test(before)) {
+      before = before.replace(/\|\s*$/, '|');
+      insertText = '';
+    } else {
+      before = before.replace(/[ \t]+$/, '');
+    }
+  }
+
+  textarea.value = before + insertText + after;
+  const nextPos = Math.max(before.length, before.length + insertText.length - caretBack);
+  state.edSelStart = nextPos;
+  state.edSelEnd = nextPos;
+
+  if (wasFocused) {
+    textarea.setSelectionRange(nextPos, nextPos);
+    textarea.scrollTop = prevTaScrollTop;
+    if (Math.abs(window.scrollY - prevScrollY) > 2) {
+      window.scrollTo(0, prevScrollY);
+    }
+  } else {
+    try {
+      textarea.selectionStart = nextPos;
+      textarea.selectionEnd = nextPos;
+    } catch {}
+  }
 }
 
 function applyArticulationAtCursor(textarea, suffix) {
-  const start = textarea.selectionStart ?? textarea.value.length;
-  const end = textarea.selectionEnd ?? textarea.value.length;
+  const wasFocused = document.activeElement === textarea;
+  const prevScrollY = window.scrollY;
+  const prevTaScrollTop = textarea.scrollTop;
+
+  const rawStart = wasFocused
+    ? (textarea.selectionStart ?? textarea.value.length)
+    : (Number.isFinite(state.edSelStart) ? state.edSelStart : (textarea.selectionStart ?? textarea.value.length));
+  const rawEnd = wasFocused
+    ? (textarea.selectionEnd ?? rawStart)
+    : (Number.isFinite(state.edSelEnd) ? state.edSelEnd : (textarea.selectionEnd ?? rawStart));
+
+  const start = Math.max(0, Math.min(textarea.value.length, rawStart));
+  const end = Math.max(start, Math.min(textarea.value.length, rawEnd));
   const before = textarea.value.slice(0, start);
   const after = textarea.value.slice(end);
+
+  const commit = (nextVal, nextPos) => {
+    textarea.value = nextVal;
+    state.edSelStart = nextPos;
+    state.edSelEnd = nextPos;
+    if (wasFocused) {
+      textarea.setSelectionRange(nextPos, nextPos);
+      textarea.scrollTop = prevTaScrollTop;
+      if (Math.abs(window.scrollY - prevScrollY) > 2) {
+        window.scrollTo(0, prevScrollY);
+      }
+    } else {
+      try {
+        textarea.selectionStart = nextPos;
+        textarea.selectionEnd = nextPos;
+      } catch {}
+    }
+  };
 
   const m = before.match(/\[([^\[\]]+)\]$/);
   if (m) {
@@ -3068,9 +3154,7 @@ function applyArticulationAtCursor(textarea, suffix) {
       const targetArt = suffix === '*' ? 'strum' : 'mute';
       const nextToken = parsed.art === targetArt ? parsed.base : `${parsed.base}${suffix}`;
       const nextBefore = before.slice(0, m.index) + `[${nextToken}]`;
-      textarea.value = nextBefore + after;
-      textarea.focus();
-      textarea.setSelectionRange(nextBefore.length, nextBefore.length);
+      commit(nextBefore + after, nextBefore.length);
       return;
     }
   }
@@ -3085,9 +3169,7 @@ function applyArticulationAtCursor(textarea, suffix) {
         const targetArt = suffix === '*' ? 'strum' : 'mute';
         const nextToken = parsed.art === targetArt ? parsed.base : `${parsed.base}${suffix}`;
         const nextBefore = before.slice(0, openIdx + 1) + nextToken;
-        textarea.value = nextBefore + after;
-        textarea.focus();
-        textarea.setSelectionRange(nextBefore.length + 1, nextBefore.length + 1);
+        commit(nextBefore + after, nextBefore.length + 1);
         return;
       }
     }
@@ -3732,27 +3814,39 @@ function bindEvents() {
   });
 
   $('btnSaveSharedCopy').addEventListener('click', async e => {
-    blurEl(e.currentTarget);
-    if (!state.sharedSong) return;
+    const btn = e.currentTarget;
+    blurEl(btn);
+    if (state.savingSong || !state.sharedSong) return;
     if (!isSignedIn()) {
       promptSignIn('Sign in to save a copy to My Songs');
       return;
     }
-    const copy = normalizeSong({
-      ...state.sharedSong,
-      id: generateId(),
-      source: 'personal',
-      isPublic: false,
-      favorite: false,
-      updatedAt: Date.now()
-    }, 'personal');
-    const saved = await persistSong(copy, 'personal');
-    if (!saved) return;
-    state.sharedSong = null;
-    state.activeSource = 'personal';
-    history.replaceState({ view: 'song', songId: saved.id, source: 'personal' }, '', window.location.pathname);
-    showToast('Saved to My Songs');
-    openSong(saved, false, { pushHistory: false });
+
+    state.savingSong = true;
+    btn.disabled = true;
+    try {
+      const copy = normalizeSong({
+        ...state.sharedSong,
+        id: generateId(),
+        source: 'personal',
+        isPublic: false,
+        favorite: false,
+        updatedAt: Date.now()
+      }, 'personal');
+      const saved = await persistSong(copy, 'personal');
+      if (!saved) return;
+      state.sharedSong = null;
+      state.activeSource = 'personal';
+      history.replaceState({ view: 'song', songId: saved.id, source: 'personal' }, '', window.location.pathname);
+      showToast('Saved to My Songs');
+      openSong(saved, false, { pushHistory: false });
+    } catch (err) {
+      console.error('Save shared copy error:', err);
+      showToast('Could not save copy');
+    } finally {
+      state.savingSong = false;
+      btn.disabled = false;
+    }
   });
 
   $('btnSettings').addEventListener('click', e => {
@@ -4399,6 +4493,7 @@ function bindEvents() {
   });
 
   $('edContent').addEventListener('input', () => {
+    syncEditorCursorTracking();
     clearTapHistory();
     clearTimeout(quickChipsTimer);
     quickChipsTimer = setTimeout(() => {
@@ -4406,10 +4501,21 @@ function bindEvents() {
     }, 250);
   });
 
+  for (const evt of ['click', 'keyup', 'select', 'blur']) {
+    $('edContent').addEventListener(evt, syncEditorCursorTracking);
+  }
+
+  // Keep textarea focus & keyboard state untouched when tapping quick preset chips
+  $('quickChordChips').addEventListener('mousedown', e => {
+    if (e.target.closest('button')) {
+      e.preventDefault();
+    }
+  });
+
   $('quickChordChips').addEventListener('click', e => {
     const chordBtn = e.target.closest('[data-chord-chip]');
     if (chordBtn) {
-      blurEl(chordBtn);
+      if (document.activeElement === chordBtn) blurEl(chordBtn);
       const chord = chordBtn.dataset.chordChip;
       if (state.editorMode === 'tap') {
         state.tapActiveChord = chord;
@@ -4424,7 +4530,7 @@ function bindEvents() {
 
     const artBtn = e.target.closest('[data-art-suffix]');
     if (artBtn) {
-      blurEl(artBtn);
+      if (document.activeElement === artBtn) blurEl(artBtn);
       const suffix = artBtn.dataset.artSuffix;
       if (state.editorMode === 'tap') {
         const parsed = parseChordToken(state.tapActiveChord);
@@ -4445,7 +4551,7 @@ function bindEvents() {
 
     const ncBtn = e.target.closest('[data-nc-chip]');
     if (ncBtn) {
-      blurEl(ncBtn);
+      if (document.activeElement === ncBtn) blurEl(ncBtn);
       if (state.editorMode === 'tap') {
         state.tapActiveChord = 'N.C.';
         syncTapActiveChordUI();
@@ -4459,10 +4565,11 @@ function bindEvents() {
 
     const insertBtn = e.target.closest('[data-insert]');
     if (insertBtn) {
-      blurEl(insertBtn);
+      if (document.activeElement === insertBtn) blurEl(insertBtn);
       if (state.editorMode !== 'text') setEditorMode('text');
       const caretBack = Number(insertBtn.dataset.caretBack) || 0;
-      insertAtCursor($('edContent'), insertBtn.dataset.insert, caretBack);
+      const smartBar = insertBtn.dataset.smartBar === '1';
+      insertAtCursor($('edContent'), insertBtn.dataset.insert, caretBack, { smartBar });
       clearTapHistory();
     }
   });
@@ -4615,10 +4722,12 @@ function bindEvents() {
     clearTapHistory();
     if (state.editorMode !== 'text') {
       ed.value = ed.value.trim() ? `${ed.value.trim()}\n\n${tabText}` : tabText;
+      syncEditorCursorTracking();
       if (state.editorMode === 'tap') renderTapEditor();
       else if (state.editorMode === 'preview') setEditorMode('preview');
     } else {
-      const prefix = ed.value && !ed.value.slice(0, ed.selectionStart).endsWith('\n') ? '\n' : '';
+      const pos = Number.isFinite(state.edSelStart) ? state.edSelStart : (ed.selectionStart ?? ed.value.length);
+      const prefix = ed.value && !ed.value.slice(0, pos).endsWith('\n') ? '\n' : '';
       insertAtCursor(ed, prefix + tabText);
     }
     closeModal('modalTabBuilder');
@@ -4638,6 +4747,8 @@ function bindEvents() {
     const ed = $('edContent');
     clearTapHistory();
     ed.value = ed.value.trim() ? `${ed.value.trim()}\n\n${converted}` : converted;
+    state.edSelStart = ed.value.length;
+    state.edSelEnd = state.edSelStart;
     renderQuickChordChips();
     if (state.editorMode === 'tap') renderTapEditor();
     else if (state.editorMode === 'preview') setEditorMode('preview');
@@ -4648,7 +4759,7 @@ function bindEvents() {
   $('btnCancelEdit').addEventListener('click', goBack);
 
   $('btnDeleteSong').addEventListener('click', async () => {
-    if (!state.editingSongId) return;
+    if (!state.editingSongId || state.savingSong) return;
     const origin = state.editingOriginSource || 'personal';
     const song = getSongById(state.editingSongId, origin);
     const ok = await showConfirm({
@@ -4684,6 +4795,7 @@ function bindEvents() {
 
   $('songForm').addEventListener('submit', async e => {
     e.preventDefault();
+    if (state.savingSong) return;
     if (!isSignedIn()) {
       promptSignIn('Sign in to save songs');
       return;
@@ -4695,6 +4807,10 @@ function bindEvents() {
       $('edTitle').focus();
       return;
     }
+
+    const submitBtn = e.currentTarget.querySelector('button[type="submit"]');
+    state.savingSong = true;
+    if (submitBtn) submitBtn.disabled = true;
 
     const origin = state.editingOriginSource;
     const existing = state.editingSongId ? getSongById(state.editingSongId, origin) : null;
@@ -4757,6 +4873,9 @@ function bindEvents() {
     } catch (err) {
       console.error('Save song error:', err);
       showToast(`Could not save: ${err?.code || err?.message || 'Permission denied'}`);
+    } finally {
+      state.savingSong = false;
+      if (submitBtn) submitBtn.disabled = false;
     }
   });
 

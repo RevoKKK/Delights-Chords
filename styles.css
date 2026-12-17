@@ -2132,7 +2132,7 @@ textarea,
   margin-bottom: 12px;
 }
 
-/* Universal Bar Progression Line (Full / Half / Quarter / Beat Slash / Repeat & Double Barlines) */
+/* Universal Bar Progression Line (Full / Half / Quarter / Beat Slash / Repeat & Double Barlines, Wrap-Safe) */
 .song-line.bar-line {
   align-items: center;
   row-gap: 6px;
@@ -2145,6 +2145,7 @@ textarea,
   flex-wrap: wrap;
   align-items: center;
   row-gap: 6px;
+  padding-left: 2px;
 }
 
 .bar-cell {
@@ -2154,19 +2155,23 @@ textarea,
   gap: 5px;
   padding: 2px 8px;
   border-left: 2px solid var(--border);
+  border-right: 2px solid var(--border);
+  margin-left: -2px;
   min-height: 1.55em;
 }
 
 .bar-cell.no-left-bar {
   border-left: none;
+  margin-left: 0;
 }
 
-.bar-cell.single-end {
-  border-right: 2px solid var(--border);
+.bar-cell.after-special {
+  margin-left: 4px;
 }
 
 .bar-cell.dbl-start {
   border-left: 5px double var(--text-muted);
+  margin-left: 0;
 }
 
 .bar-cell.dbl-end {
@@ -2176,6 +2181,11 @@ textarea,
 .bar-cell.rep-start {
   border-left: 5px double var(--teal);
   padding-left: 5px;
+  margin-left: 0;
+}
+
+.bar-cell.rep-start.after-special {
+  margin-left: 4px;
 }
 
 .bar-cell.rep-end {
@@ -2342,6 +2352,13 @@ textarea,
   position: relative;
   right: 6px;
   margin: 0;
+}
+
+.chord-word {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  max-width: 100%;
 }
 
 .chord-segment {
@@ -3189,11 +3206,20 @@ textarea,
   overflow: hidden;
 }
 
+/* Sticky Editor Preset Toolbar (no horizontal scroll) */
 .editor-toolbar {
+  position: sticky;
+  top: calc(56px + var(--safe-top));
+  z-index: 80;
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  margin-top: 4px;
+  gap: 7px;
+  margin: 4px -6px 0;
+  padding: 8px 6px;
+  background: rgba(13, 17, 23, 0.96);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid rgba(45, 54, 67, 0.85);
+  touch-action: manipulation;
 }
 
 .editor-toolbar-top {
@@ -3217,24 +3243,24 @@ textarea,
   gap: 4px;
 }
 
-/* Bigger Mobile-Friendly Chord Presets */
+/* Compact Wrapped Chord Presets (no horizontal scroll) */
 .quick-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  padding: 2px 0;
+  gap: 6px;
+  padding: 0;
 }
 
 .quick-chip {
   flex: 0 0 auto;
-  min-width: 44px;
-  min-height: 38px;
+  min-width: 38px;
+  min-height: 32px;
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 7px 12px;
+  border-radius: 7px;
+  padding: 4px 10px;
   font-family: var(--font-mono);
-  font-size: 0.94rem;
+  font-size: 0.86rem;
   font-weight: 700;
   color: var(--accent);
   cursor: pointer;
@@ -3258,12 +3284,12 @@ textarea,
 .quick-chip.chip-meta {
   color: var(--teal);
   font-family: var(--font-sans);
-  font-size: 0.85rem;
+  font-size: 0.8rem;
 }
 
 .quick-chip.chip-art {
   color: #fca5a5;
-  font-size: 0.85rem;
+  font-size: 0.8rem;
 }
 
 .editor-textarea {
@@ -3277,6 +3303,7 @@ textarea,
   line-height: 1.6;
   resize: vertical;
   outline: none;
+  scroll-margin-top: 200px;
 }
 
 .editor-preview {
@@ -4035,6 +4062,46 @@ textarea,
     grid-template-columns: repeat(2, 1fr);
   }
 
+  .editor-toolbar {
+    gap: 5px;
+    padding: 6px;
+  }
+
+  .editor-toolbar-top {
+    gap: 5px;
+  }
+
+  .editor-toolbar-btns {
+    gap: 4px;
+  }
+
+  .editor-toolbar-btns .btn-xs {
+    padding: 4px 7px;
+    font-size: 0.75rem;
+  }
+
+  .quick-chips {
+    gap: 5px;
+    padding: 0;
+  }
+
+  .quick-chip {
+    min-width: 34px;
+    min-height: 29px;
+    padding: 3px 7px;
+    font-size: 0.78rem;
+    border-radius: 6px;
+  }
+
+  .quick-chip.chip-meta,
+  .quick-chip.chip-art {
+    font-size: 0.74rem;
+  }
+
+  .editor-textarea {
+    scroll-margin-top: 175px;
+  }
+
   .practice-chord-stage {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 8px;
@@ -4050,6 +4117,22 @@ textarea,
 }
 
 @media (max-width: 480px) {
+  .quick-chips {
+    gap: 4px;
+  }
+
+  .quick-chip {
+    min-width: 32px;
+    min-height: 28px;
+    padding: 3px 6px;
+    font-size: 0.76rem;
+  }
+
+  .quick-chip.chip-meta,
+  .quick-chip.chip-art {
+    font-size: 0.72rem;
+  }
+
   .practice-card {
     padding: 12px;
     gap: 11px;
