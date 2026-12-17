@@ -2302,6 +2302,27 @@ textarea,
   white-space: nowrap;
 }
 
+.bar-note {
+  font-size: 0.78em;
+  font-style: italic;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 1px 7px;
+  line-height: 1.35;
+}
+
+.inline-note {
+  font-size: 0.82em;
+  font-style: italic;
+  color: var(--text-muted);
+  align-self: flex-end;
+  padding: 0 4px;
+  line-height: 1.55;
+}
+
 /* Inline Bar Divider inside Lyric Lines (Verse / Chorus) */
 .song-line.has-inline-bars {
   align-items: stretch;

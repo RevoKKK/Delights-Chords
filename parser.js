@@ -22,6 +22,7 @@ const FLAT_MINOR_KEYS = new Set(['Dm', 'Gm', 'Cm', 'Fm', 'Bbm', 'Ebm']);
 
 const CHORD_TOKEN_RE = /^([A-G][#b]?)(.*?)(?:\/([A-G][#b]?))?$/;
 const VALID_SUFFIX_RE = /^(?:$|M|maj|min|m|-|dim|aug|sus[24]?|sus2sus4|add\d+|5|6|6\/9|69|7|9|11|13|alt|°|o|ø|\+|maj7|maj9|maj11|maj13|M7|M9|Δ7?|m6|m6\/9|m7|m9|m11|m13|madd9|mmaj7|m\(maj7\)|mM7|min7|min9|dim7|aug7|m7b5|m7-5|7sus4|7sus2|7b5|7#5|7b9|7#9|7alt|9sus4|\d*(?:b5|#5|b9|#9|#11|b13|sus2|sus4|add9|add11|add2|add4|\(add9\)|\(maj7\))*)$/i;
+const INLINE_COMMENT_RE = /\{\s*(?:c|ci|comment|comment_italic)\s*:\s*([^{}]*?\S[^{}]*?)\s*\}/gi;
 
 const STRUM_SVG = {
   down: '<svg class="strum-svg" viewBox="0 0 16 20" fill="none" aria-hidden="true"><path d="M8 2.5V16.5M8 16.5L3.5 11.8M8 16.5L12.5 11.8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -165,10 +166,10 @@ export function transposeSongContent(content, semitones = 0, useFlats = false) {
   return lines.map(line => {
     const trimmed = line.trim();
     if (inTab) {
-      if (/^\{(?:eot|end_of_tab|\/tab)\}$/i.test(trimmed)) inTab = false;
+      if (/^\{\s*(?:eot|end_of_tab|\/tab)\s*\}$/i.test(trimmed)) inTab = false;
       return line;
     }
-    if (/^\{(?:sot|start_of_tab|tab)\}$/i.test(trimmed)) {
+    if (/^\{\s*(?:sot|start_of_tab|tab)\s*\}$/i.test(trimmed)) {
       inTab = true;
       return line;
     }
@@ -245,39 +246,41 @@ export function getChordsForKey(key = 'G', options = {}) {
 }
 
 export function classifyDirective(line) {
-  const trimmed = String(line || '').trim();
+  const trimmed = cleanInvisibleBarChars(line).trim();
   if (!trimmed || !/^\{[^{}]+\}$/.test(trimmed)) return null;
 
-  if (/^\{(?:sot|start_of_tab|tab)\}$/i.test(trimmed)) {
+  const inner = trimmed.slice(1, -1).trim();
+  if (!inner) return null;
+
+  if (/^(?:sot|start_of_tab|tab)$/i.test(inner)) {
     return { type: 'tab_start', label: 'Guitar Tab' };
   }
-  if (/^\{(?:eot|end_of_tab|\/tab)\}$/i.test(trimmed)) {
+  if (/^(?:eot|end_of_tab|\/tab)$/i.test(inner)) {
     return { type: 'tab_end', label: '' };
   }
 
-  const commentMatch = trimmed.match(/^\{(?:c|ci|comment|comment_italic)\s*:\s*(.+?)\}$/i);
+  const commentMatch = inner.match(/^(?:c|ci|comment|comment_italic)\s*:\s*(.+)$/i);
   if (commentMatch) {
     return { type: 'comment', label: commentMatch[1].trim() };
   }
 
-  if (/^\{(?:eoc|end_of_chorus|eov|end_of_verse|eob|end_of_bridge|eoi|end_of_intro)\}$/i.test(trimmed)) {
+  if (/^(?:eoc|end_of_chorus|eov|end_of_verse|eob|end_of_bridge|eoi|end_of_intro)$/i.test(inner)) {
     return { type: 'section_end', label: '' };
   }
 
   const startMap = [
-    [/^\{(?:soc|start_of_chorus)(?:\s*:\s*(.+?))?\}$/i, 'Chorus'],
-    [/^\{(?:sov|start_of_verse)(?:\s*:\s*(.+?))?\}$/i, 'Verse'],
-    [/^\{(?:sob|start_of_bridge)(?:\s*:\s*(.+?))?\}$/i, 'Bridge'],
-    [/^\{(?:soi|start_of_intro)(?:\s*:\s*(.+?))?\}$/i, 'Intro']
+    [/^(?:soc|start_of_chorus)(?:\s*:\s*(.+))?$/i, 'Chorus'],
+    [/^(?:sov|start_of_verse)(?:\s*:\s*(.+))?$/i, 'Verse'],
+    [/^(?:sob|start_of_bridge)(?:\s*:\s*(.+))?$/i, 'Bridge'],
+    [/^(?:soi|start_of_intro)(?:\s*:\s*(.+))?$/i, 'Intro']
   ];
   for (const [re, fallback] of startMap) {
-    const m = trimmed.match(re);
+    const m = inner.match(re);
     if (m) return { type: 'section', label: (m[1] || fallback).trim() };
   }
 
-  const genericMatch = trimmed.match(/^\{([^{}:]+)\}$/);
-  if (genericMatch) {
-    return { type: 'section', label: genericMatch[1].trim() };
+  if (!inner.includes(':')) {
+    return { type: 'section', label: inner };
   }
 
   return { type: 'other', label: trimmed };
@@ -298,10 +301,12 @@ export function isBarProgressionLine(line) {
   if (!trimmed || !trimmed.includes('|') || !trimmed.includes('[')) return false;
   if (isTabLine(trimmed)) return false;
 
+  const withoutComments = trimmed.replace(INLINE_COMMENT_RE, ' ');
+
   let hasValidChordToken = false;
   const tokenRe = /\[([^\]]+)\]/g;
   let m;
-  while ((m = tokenRe.exec(trimmed)) !== null) {
+  while ((m = tokenRe.exec(withoutComments)) !== null) {
     const parsed = parseChordToken(m[1]);
     if (parsed.playable || parsed.art === 'nc') {
       hasValidChordToken = true;
@@ -310,7 +315,7 @@ export function isBarProgressionLine(line) {
   }
   if (!hasValidChordToken) return false;
 
-  const withoutChords = trimmed.replace(/\[[^\]]+\]/g, ' ');
+  const withoutChords = withoutComments.replace(/\[[^\]]+\]/g, ' ');
   const withoutRepeats = withoutChords.replace(/(?:\(\s*)?(?:[xX×]\s*\d+|\d+\s*[xX×])(?:\s*\))?/g, ' ');
   return /^[\s|/:%\-–—•·.,]+$/.test(withoutRepeats);
 }
@@ -379,7 +384,15 @@ function splitBarMeasures(working) {
 }
 
 function renderBarProgressionLineHtml(line, semitones, useFlats, chordsSet, barState = null) {
-  let working = cleanInvisibleBarChars(line).trim();
+  const inlineNotes = [];
+  let working = cleanInvisibleBarChars(line)
+    .replace(INLINE_COMMENT_RE, (_, noteText) => {
+      const cleanNote = String(noteText || '').trim();
+      if (cleanNote) inlineNotes.push(cleanNote);
+      return ' ';
+    })
+    .trim();
+
   let explicitRepeat = 0;
 
   const repeatMatch = working.match(/(?:\s*\(?\s*(?:[xX×]\s*(\d+)|(\d+)\s*[xX×])\s*\)?)\s*$/);
@@ -489,20 +502,23 @@ function renderBarProgressionLineHtml(line, semitones, useFlats, chordsSet, barS
   const repeatHtml = showRepeatBadge
     ? `<span class="bar-repeat" aria-label="Repeat ${repeatCount} times">×${repeatCount}</span>`
     : '';
+  const notesHtml = inlineNotes
+    .map(note => `<span class="bar-note">${escapeHtml(note)}</span>`)
+    .join('');
 
-  return `<div class="song-line bar-line"${repeatAttr}><span class="bar-group">${barCells.join('')}</span>${repeatHtml}</div>`;
+  return `<div class="song-line bar-line"${repeatAttr}><span class="bar-group">${barCells.join('')}</span>${repeatHtml}${notesHtml}</div>`;
 }
 
 function parseLyricChordLine(line) {
   const items = [];
-  const re = /\[([^\]]+)\]|(:\|:|\|:|:\||\|\||\|)/g;
+  const re = /\[([^\]]+)\]|(:\|:|\|:|:\||\|\||\|)|\{\s*(?:c|ci|comment|comment_italic)\s*:\s*([^{}]*?\S[^{}]*?)\s*\}/gi;
   let lastIdx = 0;
   let match;
 
   const appendText = text => {
     if (!text) return;
     const last = items[items.length - 1];
-    if (!last || last.type === 'bar') {
+    if (!last || last.type === 'bar' || last.type === 'note') {
       items.push({ type: 'segment', chord: '', text });
     } else {
       last.text += text;
@@ -518,6 +534,8 @@ function parseLyricChordLine(line) {
       items.push({ type: 'segment', chord: match[1].trim(), text: '' });
     } else if (match[2] !== undefined) {
       items.push({ type: 'bar', delim: match[2] });
+    } else if (match[3] !== undefined) {
+      items.push({ type: 'note', text: match[3].trim() });
     }
     lastIdx = re.lastIndex;
   }
@@ -529,18 +547,20 @@ function parseLyricChordLine(line) {
   const cleaned = [];
   for (let i = 0; i < items.length; i++) {
     const cur = items[i];
-    if (cur.type === 'bar') {
+    if (cur.type === 'bar' || cur.type === 'note') {
       cleaned.push(cur);
       continue;
     }
     const prevIsBar = items[i - 1]?.type === 'bar';
     const nextIsBar = items[i + 1]?.type === 'bar';
+    const prevIsNote = items[i - 1]?.type === 'note';
+    const nextIsNote = items[i + 1]?.type === 'note';
 
     let text = cur.text;
     if (prevIsBar) text = text.replace(/^\s+/, '');
     if (nextIsBar) text = text.replace(/\s+$/, '');
 
-    if (!cur.chord && !text && (prevIsBar || nextIsBar)) {
+    if (!cur.chord && !text.trim() && (prevIsBar || nextIsBar || prevIsNote || nextIsNote)) {
       continue;
     }
     cleaned.push({ type: 'segment', chord: cur.chord, text });
@@ -717,9 +737,10 @@ export function renderSongHtml(content, semitones = 0, useFlats = false) {
     const items = parseLyricChordLine(line);
     const hasChords = items.some(it => it.type === 'segment' && Boolean(it.chord));
     const hasBars = items.some(it => it.type === 'bar');
+    const hasNotes = items.some(it => it.type === 'note');
     const hasLyrics = items.some(it => it.type === 'segment' && Boolean(it.text.trim()));
 
-    if (hasChords && !hasLyrics && !hasBars) {
+    if (hasChords && !hasLyrics && !hasBars && !hasNotes) {
       const chordEls = items
         .filter(it => it.type === 'segment' && it.chord)
         .map(it => renderChordLabelHtml(it.chord, semitones, useFlats, chordsSet))
@@ -728,7 +749,7 @@ export function renderSongHtml(content, semitones = 0, useFlats = false) {
       continue;
     }
 
-    if (!hasChords && !hasBars) {
+    if (!hasChords && !hasBars && !hasNotes) {
       out.push(`<div class="song-line"><span class="lyric-text">${escapeHtml(line)}</span></div>`);
       continue;
     }
@@ -737,6 +758,9 @@ export function renderSongHtml(content, semitones = 0, useFlats = false) {
     const lineHtml = groupedItems.map(it => {
       if (it.type === 'bar') {
         return renderInlineBarHtml(it.delim);
+      }
+      if (it.type === 'note') {
+        return `<span class="inline-note">${escapeHtml(it.text)}</span>`;
       }
       if (it.type === 'word') {
         return `<span class="chord-word">${it.parts.map(renderSegmentHtml).join('')}</span>`;
@@ -1272,10 +1296,10 @@ export function convertChordsOverLyrics(raw) {
 
     if (inTab) {
       out.push(line);
-      if (/^\{(?:eot|end_of_tab|\/tab)\}$/i.test(trimmed)) inTab = false;
+      if (/^\{\s*(?:eot|end_of_tab|\/tab)\s*\}$/i.test(trimmed)) inTab = false;
       continue;
     }
-    if (/^\{(?:sot|start_of_tab|tab)\}$/i.test(trimmed)) {
+    if (/^\{\s*(?:sot|start_of_tab|tab)\s*\}$/i.test(trimmed)) {
       inTab = true;
       out.push(line);
       continue;
@@ -1343,17 +1367,21 @@ export function extractPlainLyrics(content) {
   for (const line of lines) {
     const trimmed = line.trim();
     if (inTab) {
-      if (/^\{(?:eot|end_of_tab|\/tab)\}$/i.test(trimmed)) inTab = false;
+      if (/^\{\s*(?:eot|end_of_tab|\/tab)\s*\}$/i.test(trimmed)) inTab = false;
       continue;
     }
-    if (/^\{(?:sot|start_of_tab|tab)\}$/i.test(trimmed)) {
+    if (/^\{\s*(?:sot|start_of_tab|tab)\s*\}$/i.test(trimmed)) {
       inTab = true;
       continue;
     }
     if (isTabLine(line) || isBarProgressionLine(line)) continue;
     if (/^\{.*\}$/.test(trimmed)) continue;
 
-    const plain = line.replace(/\[[^\]]+\]/g, '').replace(/:\|:|\|:|:\||\|\||\|/g, ' ').trim();
+    const plain = line
+      .replace(INLINE_COMMENT_RE, ' ')
+      .replace(/\[[^\]]+\]/g, '')
+      .replace(/:\|:|\|:|:\||\|\||\|/g, ' ')
+      .trim();
     if (plain) kept.push(plain);
   }
 
