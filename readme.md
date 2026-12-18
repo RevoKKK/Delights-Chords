@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./Assets/icon-192.png" alt="Delights Chords Icon" width="96" height="96">
+  <img src="./Assets/icon_transparent.png" alt="Delights Chords" width="96" />
 </p>
 
 <h1 align="center">Delights Chords</h1>
