@@ -113,7 +113,7 @@ html.light[data-app="flow"],
   --dl-secondary-soft: rgba(5, 150, 105, 0.10);
 }
 
-/* 2. DELIGHTS CHORDS (Chords: Acoustic Amber | Sections/Up-Strum: Warm Sky) */
+/* 2. DELIGHTS CHORDS (Chords: Acoustic Amber | Sections/Up-Strum: Warm Champagne) */
 [data-app="chords"] {
   --dl-accent-rgb: 245 158 11;
   --dl-accent: #f59e0b;
@@ -121,10 +121,10 @@ html.light[data-app="flow"],
   --dl-accent-soft: rgba(245, 158, 11, 0.14);
   --dl-accent-contrast: #0b0d12;
 
-  --dl-secondary-rgb: 56 189 248;
-  --dl-secondary: #38bdf8;
-  --dl-secondary-hover: #7dd3fc;
-  --dl-secondary-soft: rgba(56, 189, 248, 0.14);
+  --dl-secondary-rgb: 216 195 158;
+  --dl-secondary: #d8c39e;
+  --dl-secondary-hover: #e6d5b8;
+  --dl-secondary-soft: rgba(216, 195, 158, 0.14);
 }
 
 html.light[data-app="chords"],
@@ -135,10 +135,10 @@ html.light[data-app="chords"],
   --dl-accent-soft: rgba(217, 119, 6, 0.12);
   --dl-accent-contrast: #ffffff;
 
-  --dl-secondary-rgb: 2 132 199;
-  --dl-secondary: #0284c7;
-  --dl-secondary-hover: #0369a1;
-  --dl-secondary-soft: rgba(2, 132, 199, 0.10);
+  --dl-secondary-rgb: 124 94 50;
+  --dl-secondary: #7c5e32;
+  --dl-secondary-hover: #634a26;
+  --dl-secondary-soft: rgba(124, 94, 50, 0.11);
 }
 
 /* 3. DELIGHTS VOX (Studio: Electric Violet | Waveforms/Tags: Soft Orchid) */
