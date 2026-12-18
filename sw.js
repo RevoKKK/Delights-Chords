@@ -1,4 +1,4 @@
-const CACHE_NAME = 'delights-chords-v1.0.2-silver';
+const CACHE_NAME = 'delights-chords-v1.0.2-silver2';
 const STATIC_CACHE_NAME = 'delights-chords-static-v1';
 const ICON_CACHE_NAME = 'delights-chords-icons-v2';
 const SDK_CACHE_NAME = 'delights-chords-sdk-11.0.2';
