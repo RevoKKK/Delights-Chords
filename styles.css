@@ -117,7 +117,13 @@ input[type="range"]:focus-visible,
   top: 0;
   z-index: 100;
   min-height: calc(56px + var(--safe-top));
-  background: rgb(var(--dl-bg-rgb) / 0.92);
+  background:
+    radial-gradient(
+      circle at calc(26px + var(--safe-left)) calc(50% + var(--safe-top) * 0.5),
+      rgb(var(--dl-accent-rgb) / 0.14) 0%,
+      transparent 110px
+    ),
+    rgb(var(--dl-surface-rgb) / 0.96);
   backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--border);
   display: flex;
@@ -127,6 +133,9 @@ input[type="range"]:focus-visible,
   gap: 8px;
 }
 
+#appHeader:has(#brandIcon.hidden) {
+  background: rgb(var(--dl-surface-rgb) / 0.96);
+}
 .header-left {
   display: flex;
   align-items: center;
