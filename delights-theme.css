@@ -120,6 +120,11 @@ html.light[data-app="flow"],
   --dl-accent-hover: #d4a574;
   --dl-accent-soft: rgba(194, 142, 92, 0.16);
   --dl-accent-contrast: #0b0d12;
+
+  --dl-secondary-rgb: 216 195 158;
+  --dl-secondary: #d8c39e;
+  --dl-secondary-hover: #e6d5b8;
+  --dl-secondary-soft: rgba(216, 195, 158, 0.14);
 }
 
 html.light[data-app="chords"],
