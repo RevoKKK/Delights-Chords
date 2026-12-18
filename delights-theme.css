@@ -115,16 +115,11 @@ html.light[data-app="flow"],
 
 /* 2. DELIGHTS CHORDS (Chords: Acoustic Amber | Sections/Up-Strum: Crisp Mint) */
 [data-app="chords"] {
-  --dl-accent-rgb: 245 158 11;
-  --dl-accent: #f59e0b;
-  --dl-accent-hover: #fbbf24;
-  --dl-accent-soft: rgba(245, 158, 11, 0.14);
+  --dl-accent-rgb: 194 142 92;
+  --dl-accent: #c28e5c;
+  --dl-accent-hover: #d4a574;
+  --dl-accent-soft: rgba(194, 142, 92, 0.16);
   --dl-accent-contrast: #0b0d12;
-
-  --dl-secondary-rgb: 52 211 153;
-  --dl-secondary: #34d399;
-  --dl-secondary-hover: #6ee7b7;
-  --dl-secondary-soft: rgba(52, 211, 153, 0.14);
 }
 
 html.light[data-app="chords"],
