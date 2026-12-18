@@ -541,23 +541,23 @@ export function renderChordSvg(position, options = {}) {
 
   // Nut or base fret indicator
   if (baseFret <= 1) {
-    svg.push(`<line x1="${left - 1}" y1="${top}" x2="${right + 1}" y2="${top}" stroke="#e6edf3" stroke-width="5" stroke-linecap="round" />`);
+    svg.push(`<line x1="${left - 1}" y1="${top}" x2="${right + 1}" y2="${top}" stroke="var(--dl-text, #f3f4f6)" stroke-width="5" stroke-linecap="round" />`);
   } else {
-    svg.push(`<line x1="${left}" y1="${top}" x2="${right}" y2="${top}" stroke="#485364" stroke-width="2" />`);
-    svg.push(`<text x="${left - 8}" y="${top + fretGap * 0.5 + 5}" fill="#f59e0b" font-size="${compact ? 14 : 13}" font-weight="800" text-anchor="end" font-family="ui-monospace, monospace">${baseFret}fr</text>`);
+    svg.push(`<line x1="${left}" y1="${top}" x2="${right}" y2="${top}" stroke="rgb(var(--dl-muted-rgb, 142 151 168) / 0.45)" stroke-width="2" />`);
+    svg.push(`<text x="${left - 8}" y="${top + fretGap * 0.5 + 5}" fill="var(--dl-accent, #f59e0b)" font-size="${compact ? 14 : 13}" font-weight="800" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">${baseFret}fr</text>`);
   }
 
   // Horizontal frets
   for (let f = 1; f <= numFrets; f++) {
     const y = top + f * fretGap;
-    svg.push(`<line x1="${left}" y1="${y}" x2="${right}" y2="${y}" stroke="#384252" stroke-width="1.6" />`);
+    svg.push(`<line x1="${left}" y1="${y}" x2="${right}" y2="${y}" stroke="var(--dl-border, #282e3f)" stroke-width="1.6" />`);
   }
 
   // Vertical strings (s = 0 is thickest low E; mirrored horizontally for left-handed)
   for (let s = 0; s < 6; s++) {
     const x = getStringX(s);
     const sw = (2.2 - s * 0.22).toFixed(2);
-    svg.push(`<line x1="${x}" y1="${top}" x2="${x}" y2="${top + boardHeight}" stroke="#5b6778" stroke-width="${sw}" />`);
+    svg.push(`<line x1="${x}" y1="${top}" x2="${x}" y2="${top + boardHeight}" stroke="rgb(var(--dl-muted-rgb, 142 151 168) / 0.6)" stroke-width="${sw}" />`);
   }
 
   // Open / Muted string indicators above nut
@@ -565,9 +565,9 @@ export function renderChordSvg(position, options = {}) {
     const x = getStringX(s);
     const f = frets[s];
     if (f === 0) {
-      svg.push(`<circle cx="${x}" cy="${top - 15}" r="5.5" fill="none" stroke="#8b949e" stroke-width="2" />`);
+      svg.push(`<circle cx="${x}" cy="${top - 15}" r="5.5" fill="none" stroke="var(--dl-muted, #8e97a8)" stroke-width="2" />`);
     } else if (f < 0) {
-      svg.push(`<path d="M${x - 5} ${top - 20} L${x + 5} ${top - 10} M${x + 5} ${top - 20} L${x - 5} ${top - 10}" stroke="#8b949e" stroke-width="2" stroke-linecap="round" />`);
+      svg.push(`<path d="M${x - 5} ${top - 20} L${x + 5} ${top - 10} M${x + 5} ${top - 20} L${x - 5} ${top - 10}" stroke="var(--dl-muted, #8e97a8)" stroke-width="2" stroke-linecap="round" />`);
     }
   }
 
@@ -589,7 +589,7 @@ export function renderChordSvg(position, options = {}) {
       const x2 = left + maxCol * stringGap;
       const cy = top + (barreFret - 0.5) * fretGap;
       const r = compact ? 9 : 8.5;
-      svg.push(`<rect x="${x1 - r}" y="${cy - r}" width="${(x2 - x1) + r * 2}" height="${r * 2}" rx="${r}" fill="#f59e0b" />`);
+      svg.push(`<rect x="${x1 - r}" y="${cy - r}" width="${(x2 - x1) + r * 2}" height="${r * 2}" rx="${r}" fill="var(--dl-accent, #f59e0b)" />`);
     }
   }
 
@@ -601,10 +601,10 @@ export function renderChordSvg(position, options = {}) {
     const cy = top + (f - 0.5) * fretGap;
     const r = compact ? 9.5 : 9;
 
-    svg.push(`<circle cx="${x}" cy="${cy}" r="${r}" fill="#f59e0b" />`);
+    svg.push(`<circle cx="${x}" cy="${cy}" r="${r}" fill="var(--dl-accent, #f59e0b)" />`);
     const finger = fingers[s];
     if (!compact && finger > 0) {
-      svg.push(`<text x="${x}" y="${cy + 4}" fill="#0d1117" font-size="11" font-weight="800" text-anchor="middle" font-family="sans-serif">${finger}</text>`);
+      svg.push(`<text x="${x}" y="${cy + 4}" fill="var(--dl-accent-contrast, #0b0d12)" font-size="11" font-weight="800" text-anchor="middle" font-family="Inter, system-ui, sans-serif">${finger}</text>`);
     }
   }
 
@@ -613,7 +613,7 @@ export function renderChordSvg(position, options = {}) {
     const tuning = ['E', 'A', 'D', 'G', 'B', 'e'];
     for (let s = 0; s < 6; s++) {
       const x = getStringX(s);
-      svg.push(`<text x="${x}" y="${top + boardHeight + 17}" fill="#6e7681" font-size="11" font-weight="600" text-anchor="middle" font-family="ui-monospace, monospace">${tuning[s]}</text>`);
+      svg.push(`<text x="${x}" y="${top + boardHeight + 17}" fill="var(--dl-muted, #8e97a8)" font-size="11" font-weight="600" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">${tuning[s]}</text>`);
     }
   }
 
@@ -628,8 +628,8 @@ export function renderUnknownChordSvg(chordName, options = {}) {
   const safe = String(chordName || '?').replace(/[<>&"]/g, '');
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" width="${width}" height="${height}">
-    <rect x="14" y="14" width="152" height="152" rx="12" fill="none" stroke="#2d3643" stroke-width="2" stroke-dasharray="6 5" />
-    <text x="90" y="84" fill="#f59e0b" font-size="22" font-weight="800" text-anchor="middle" font-family="ui-monospace, monospace">${safe}</text>
-    <text x="90" y="112" fill="#8b949e" font-size="13" text-anchor="middle" font-family="sans-serif">No diagram</text>
+    <rect x="14" y="14" width="152" height="152" rx="12" fill="none" stroke="var(--dl-border, #282e3f)" stroke-width="2" stroke-dasharray="6 5" />
+    <text x="90" y="84" fill="var(--dl-accent, #f59e0b)" font-size="22" font-weight="800" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">${safe}</text>
+    <text x="90" y="112" fill="var(--dl-muted, #8e97a8)" font-size="13" text-anchor="middle" font-family="Inter, system-ui, sans-serif">No diagram</text>
   </svg>`;
 }

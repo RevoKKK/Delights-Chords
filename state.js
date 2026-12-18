@@ -1,6 +1,6 @@
 import { extractPlainLyrics } from './parser.js';
 
-export const APP_VERSION = 'v1.0.1';
+export const APP_VERSION = 'v1.0.2';
 
 // ============================================================
 // FIREBASE & GOOGLE IDENTITY CONFIG

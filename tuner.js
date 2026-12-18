@@ -448,21 +448,21 @@ function buildHeadstockSvgHtml() {
     <svg class="tuner-headstock-svg" viewBox="0 0 180 240" aria-hidden="true">
       <defs>
         <linearGradient id="hsWoodGrad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#2a211b" />
-          <stop offset="55%" stop-color="#1e1814" />
-          <stop offset="100%" stop-color="#171310" />
+          <stop offset="0%" stop-color="#212534" />
+          <stop offset="55%" stop-color="#171b26" />
+          <stop offset="100%" stop-color="#13161f" />
         </linearGradient>
       </defs>
       ${shafts}
       <!-- Neck & Fretboard -->
-      <rect x="50" y="202" width="80" height="38" fill="#181b21" stroke="#303846" stroke-width="1.4" />
-      <line x1="51" y1="226" x2="129" y2="226" stroke="#3b4554" stroke-width="1.6" />
+      <rect x="50" y="202" width="80" height="38" fill="var(--dl-surface, #13161f)" stroke="var(--dl-border, #282e3f)" stroke-width="1.4" />
+      <line x1="51" y1="226" x2="129" y2="226" stroke="rgb(var(--dl-muted-rgb, 142 151 168) / 0.42)" stroke-width="1.6" />
       <!-- Acoustic 3+3 Headstock Silhouette -->
-      <path d="M 50 198 L 46 184 C 42 150, 34 90, 32 32 C 32 22, 42 16, 56 16 C 72 16, 78 22, 90 22 C 102 22, 108 16, 124 16 C 138 16, 148 22, 148 32 C 146 90, 138 150, 134 184 L 130 198 Z" fill="url(#hsWoodGrad)" stroke="#493b2f" stroke-width="2" />
+      <path d="M 50 198 L 46 184 C 42 150, 34 90, 32 32 C 32 22, 42 16, 56 16 C 72 16, 78 22, 90 22 C 102 22, 108 16, 124 16 C 138 16, 148 22, 148 32 C 146 90, 138 150, 134 184 L 130 198 Z" fill="url(#hsWoodGrad)" stroke="var(--dl-border, #282e3f)" stroke-width="2" />
       <!-- Subtle Inlay Brand Mark -->
-      <circle cx="90" cy="40" r="3.2" fill="#f59e0b" opacity="0.7" />
+      <circle cx="90" cy="40" r="3.2" fill="var(--dl-accent, #f59e0b)" opacity="0.8" />
       <!-- Nut -->
-      <rect x="48" y="196" width="84" height="7" rx="2.5" fill="#d8dee6" />
+      <rect x="48" y="196" width="84" height="7" rx="2.5" fill="var(--dl-text, #f3f4f6)" opacity="0.9" />
       <!-- Guitar Strings -->
       ${stringLines}
       <!-- Tuning Posts -->
