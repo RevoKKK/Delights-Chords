@@ -115,6 +115,7 @@ html.light[data-app="flow"],
 
 /* 2. DELIGHTS CHORDS (Chords: Acoustic Amber | Sections/Up-Strum: Crisp Mint) */
 /* Delights Chords: Brass Amber (#C28E5C) + Muted Steel Slate (#8FA3B8) */
+/* Delights Chords: Brass Amber (#C28E5C) + Silver (#E5E7EB) */
 [data-app="chords"] {
   --dl-accent-rgb: 194 142 92;
   --dl-accent: #c28e5c;
@@ -122,10 +123,10 @@ html.light[data-app="flow"],
   --dl-accent-soft: rgba(194, 142, 92, 0.16);
   --dl-accent-contrast: #0b0d12;
 
-  --dl-secondary-rgb: 143 163 184;
-  --dl-secondary: #8fa3b8;
-  --dl-secondary-hover: #a8b9cb;
-  --dl-secondary-soft: rgba(143, 163, 184, 0.15);
+  --dl-secondary-rgb: 229 231 235;
+  --dl-secondary: #e5e7eb;
+  --dl-secondary-hover: #f3f4f6;
+  --dl-secondary-soft: rgba(229, 231, 235, 0.13);
 }
 
 html.light[data-app="chords"],
@@ -136,10 +137,10 @@ html.light[data-app="chords"],
   --dl-accent-soft: rgba(158, 106, 58, 0.12);
   --dl-accent-contrast: #ffffff;
 
-  --dl-secondary-rgb: 71 85 105;
-  --dl-secondary: #475569;
-  --dl-secondary-hover: #334155;
-  --dl-secondary-soft: rgba(71, 85, 105, 0.11);
+  --dl-secondary-rgb: 75 85 99;
+  --dl-secondary: #4b5563;
+  --dl-secondary-hover: #374151;
+  --dl-secondary-soft: rgba(75, 85, 99, 0.11);
 }
 
 /* 3. DELIGHTS VOX (Studio: Electric Violet | Waveforms/Tags: Soft Orchid) */
