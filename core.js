@@ -1320,18 +1320,7 @@ function bindShellEvents() {
     state.swRegistration?.update?.().catch(() => {});
 
     if (!isFullDatabaseLoaded()) {
-      loadChordDatabase().then(loaded => {
-        if (!loaded) return;
-        if (state.view === 'song') {
-          renderChordsUsedStrip(state.currentRenderedChords);
-        } else if (state.view === 'chords') {
-          if (state.chordsMode === 'practice') refreshPracticeView();
-          else renderChordsLibrary();
-        }
-        if (!$('modalChord').classList.contains('hidden')) {
-          openChordModal(state.modalChordName);
-        }
-      });
+      syncChordDatabaseInBackground();
     }
 
     if (!state.fbReady && isFirebaseConfigured()) {
@@ -1347,6 +1336,24 @@ function bindShellEvents() {
 // ============================================================
 // 6. SERVICE WORKER AUTO-UPDATE & BOOTSTRAP
 // ============================================================
+function syncChordDatabaseInBackground() {
+  loadChordDatabase().then(loaded => {
+    if (!loaded) return;
+    if (state.view === 'song') {
+      renderChordsUsedStrip(state.currentRenderedChords);
+    } else if (state.view === 'chords') {
+      if (state.chordsMode === 'practice') refreshPracticeView();
+      else renderChordsLibrary();
+    }
+    if (!$('modalChord').classList.contains('hidden') && state.modalChordName) {
+      const info = getChordPositions(state.modalChordName);
+      state.modalPositions = info.positions;
+      $('chordModalTitle').textContent = info.simplified ? `${state.modalChordName} (basic)` : state.modalChordName;
+      renderChordModalVoicing();
+    }
+  });
+}
+
 function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
 
@@ -1499,20 +1506,7 @@ async function init() {
   }
   setView('library', { preserveQuery: hasInitialLink });
 
-  loadChordDatabase().then(loaded => {
-    if (!loaded) return;
-    if (state.view === 'song') {
-      renderChordsUsedStrip(state.currentRenderedChords);
-    } else if (state.view === 'chords') {
-      if (state.chordsMode === 'practice') refreshPracticeView();
-      else renderChordsLibrary();
-    }
-    if (!$('modalChord').classList.contains('hidden')) {
-      const info = getChordPositions(state.modalChordName);
-      state.modalPositions = info.positions;
-      renderChordModalVoicing();
-    }
-  });
+  syncChordDatabaseInBackground();
 
   await initFirebase();
 

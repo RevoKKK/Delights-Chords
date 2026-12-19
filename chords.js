@@ -544,7 +544,7 @@ export function renderChordSvg(position, options = {}) {
     svg.push(`<line x1="${left - 1}" y1="${top}" x2="${right + 1}" y2="${top}" stroke="var(--dl-text, #f3f4f6)" stroke-width="5" stroke-linecap="round" />`);
   } else {
     svg.push(`<line x1="${left}" y1="${top}" x2="${right}" y2="${top}" stroke="rgb(var(--dl-muted-rgb, 142 151 168) / 0.45)" stroke-width="2" />`);
-    svg.push(`<text x="${left - 8}" y="${top + fretGap * 0.5 + 5}" fill="var(--dl-accent, #f59e0b)" font-size="${compact ? 14 : 13}" font-weight="800" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">${baseFret}fr</text>`);
+    svg.push(`<text x="${left - 8}" y="${top + fretGap * 0.5 + 5}" fill="var(--dl-accent, #c28e5c)" font-size="${compact ? 14 : 13}" font-weight="800" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">${baseFret}fr</text>`);
   }
 
   // Horizontal frets
@@ -589,7 +589,7 @@ export function renderChordSvg(position, options = {}) {
       const x2 = left + maxCol * stringGap;
       const cy = top + (barreFret - 0.5) * fretGap;
       const r = compact ? 9 : 8.5;
-      svg.push(`<rect x="${x1 - r}" y="${cy - r}" width="${(x2 - x1) + r * 2}" height="${r * 2}" rx="${r}" fill="var(--dl-accent, #f59e0b)" />`);
+      svg.push(`<rect x="${x1 - r}" y="${cy - r}" width="${(x2 - x1) + r * 2}" height="${r * 2}" rx="${r}" fill="var(--dl-accent, #c28e5c)" />`);
     }
   }
 
@@ -601,7 +601,7 @@ export function renderChordSvg(position, options = {}) {
     const cy = top + (f - 0.5) * fretGap;
     const r = compact ? 9.5 : 9;
 
-    svg.push(`<circle cx="${x}" cy="${cy}" r="${r}" fill="var(--dl-accent, #f59e0b)" />`);
+    svg.push(`<circle cx="${x}" cy="${cy}" r="${r}" fill="var(--dl-accent, #c28e5c)" />`);
     const finger = fingers[s];
     if (!compact && finger > 0) {
       svg.push(`<text x="${x}" y="${cy + 4}" fill="var(--dl-accent-contrast, #0b0d12)" font-size="11" font-weight="800" text-anchor="middle" font-family="Inter, system-ui, sans-serif">${finger}</text>`);
@@ -629,7 +629,7 @@ export function renderUnknownChordSvg(chordName, options = {}) {
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" width="${width}" height="${height}">
     <rect x="14" y="14" width="152" height="152" rx="12" fill="none" stroke="var(--dl-border, #282e3f)" stroke-width="2" stroke-dasharray="6 5" />
-    <text x="90" y="84" fill="var(--dl-accent, #f59e0b)" font-size="22" font-weight="800" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">${safe}</text>
+    <text x="90" y="84" fill="var(--dl-accent, #c28e5c)" font-size="22" font-weight="800" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">${safe}</text>
     <text x="90" y="112" fill="var(--dl-muted, #8e97a8)" font-size="13" text-anchor="middle" font-family="Inter, system-ui, sans-serif">No diagram</text>
   </svg>`;
 }

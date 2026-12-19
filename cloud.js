@@ -206,7 +206,7 @@ function setStoredOwnerMeta(user) {
 // FIREBASE INIT, DIRECT GIS AUTH & BATCHED FIRESTORE SYNC
 // ============================================================
 async function commitBatchOps(ops) {
-  if (!ops.length || !state.fbReady || !state.user) return [];
+  if (!ops.length || !state.fbReady || !state.user || !navigator.onLine) return [];
   const { writeBatch } = state.fb.fsMod;
   const CHUNK = 400;
   const committed = [];
@@ -644,8 +644,29 @@ function stopPersonalSync() {
   }
 }
 
+function clearCommittedOps(committed) {
+  if (!committed.length) return;
+  for (const op of committed) {
+    if (op.queue === 'deleted') {
+      state.deletedIds.delete(op.id);
+    } else if (op.queue === 'dirty') {
+      const cur = getSongById(op.id, 'personal');
+      if (!cur || cur.updatedAt === op.expectedTs) {
+        state.dirtyIds.delete(op.id);
+      }
+    } else if (op.queue === 'pref') {
+      const cur = state.songPrefs[op.id];
+      const stillMatches = op.expectedTs === null ? !cur : cur?.updatedAt === op.expectedTs;
+      if (stillMatches) {
+        state.dirtyPrefIds.delete(op.id);
+      }
+    }
+  }
+  savePendingQueues();
+}
+
 export async function flushPendingCloudSync() {
-  if (state.flushingCloudSync || !state.fbReady || !state.user || !hasPendingCloudSync()) return;
+  if (state.flushingCloudSync || !state.fbReady || !state.user || !navigator.onLine || !hasPendingCloudSync()) return;
   state.flushingCloudSync = true;
   try {
     const uid = state.user.uid;
@@ -670,6 +691,7 @@ export async function flushPendingCloudSync() {
       ops.push({
         queue: 'dirty',
         id,
+        expectedTs: song.updatedAt,
         type: 'set',
         ref: doc(state.db, 'users', uid, 'songs', song.id),
         data: song
@@ -680,19 +702,14 @@ export async function flushPendingCloudSync() {
       const prefDoc = state.songPrefs[songId];
       const ref = doc(state.db, 'users', uid, 'song_prefs', songId);
       if (prefDoc && Object.keys(prefDoc).length > 0) {
-        ops.push({ queue: 'pref', id: songId, type: 'set', ref, data: prefDoc });
+        ops.push({ queue: 'pref', id: songId, expectedTs: prefDoc.updatedAt ?? null, type: 'set', ref, data: prefDoc });
       } else {
-        ops.push({ queue: 'pref', id: songId, type: 'delete', ref });
+        ops.push({ queue: 'pref', id: songId, expectedTs: null, type: 'delete', ref });
       }
     }
 
     const committed = await commitBatchOps(ops);
-    for (const op of committed) {
-      if (op.queue === 'deleted') state.deletedIds.delete(op.id);
-      else if (op.queue === 'dirty') state.dirtyIds.delete(op.id);
-      else if (op.queue === 'pref') state.dirtyPrefIds.delete(op.id);
-    }
-    savePendingQueues();
+    clearCommittedOps(committed);
   } finally {
     state.flushingCloudSync = false;
   }
@@ -757,9 +774,11 @@ async function startPersonalSync(uid) {
 
         if (shouldPush) {
           cloudMap.set(localSong.id, localSong);
+          state.dirtyIds.add(localSong.id);
           mergeOps.push({
             queue: 'dirty',
             id: localSong.id,
+            expectedTs: localSong.updatedAt,
             type: 'set',
             ref: doc(state.db, 'users', uid, 'songs', localSong.id),
             data: localSong
@@ -769,14 +788,10 @@ async function startPersonalSync(uid) {
         }
       }
 
-      if (mergeOps.length) {
-        const committed = await commitBatchOps(mergeOps);
-        for (const op of committed) {
-          if (op.queue === 'deleted') state.deletedIds.delete(op.id);
-          else if (op.queue === 'dirty') state.dirtyIds.delete(op.id);
-        }
-      }
       savePendingQueues();
+      if (mergeOps.length && navigator.onLine) {
+        commitBatchOps(mergeOps).then(clearCommittedOps).catch(() => {});
+      }
     } else {
       for (const delId of state.deletedIds) {
         cloudMap.delete(delId);
@@ -852,9 +867,9 @@ function startUserPrefsSync(uid) {
         if (firstSnap) {
           const ref = doc(state.db, 'users', uid, 'song_prefs', songId);
           if (localPref && Object.keys(localPref).length > 0) {
-            mergeOps.push({ id: songId, type: 'set', ref, data: localPref });
+            mergeOps.push({ queue: 'pref', id: songId, expectedTs: localPref.updatedAt ?? null, type: 'set', ref, data: localPref });
           } else {
-            mergeOps.push({ id: songId, type: 'delete', ref });
+            mergeOps.push({ queue: 'pref', id: songId, expectedTs: null, type: 'delete', ref });
           }
         }
       } else if (firstSnap) {
@@ -864,11 +879,10 @@ function startUserPrefsSync(uid) {
 
     if (firstSnap) {
       firstSnap = false;
-      if (mergeOps.length) {
-        const committed = await commitBatchOps(mergeOps);
-        for (const op of committed) state.dirtyPrefIds.delete(op.id);
-      }
       savePendingQueues();
+      if (mergeOps.length && navigator.onLine) {
+        commitBatchOps(mergeOps).then(clearCommittedOps).catch(() => {});
+      }
     }
 
     const active = state.view === 'song' && !state.sharedSong ? getActiveSong() : null;
@@ -932,8 +946,8 @@ export async function persistSong(song, targetSource = 'personal') {
   }, dest);
 
   if (dest === 'library') {
-    if (!state.fbReady || !state.user) {
-      throw new Error('Cloud connection required to update Library');
+    if (!state.fbReady || !state.user || !navigator.onLine) {
+      throw new Error('Online connection required to update Library');
     }
     const { doc, setDoc } = state.fb.fsMod;
     await setDoc(doc(state.db, 'library_songs', clean.id), clean);
@@ -957,23 +971,27 @@ export async function persistSong(song, targetSource = 'personal') {
   savePendingQueues();
   hooks.updateBottomNavUI();
 
-  if (state.fbReady && state.user) {
-    try {
-      const { doc, setDoc } = state.fb.fsMod;
-      await setDoc(doc(state.db, 'users', state.user.uid, 'songs', clean.id), clean);
-      state.dirtyIds.delete(clean.id);
-      savePendingQueues();
-    } catch (e) {
-      console.warn('Queued personal cloud save:', e);
-    }
+  if (state.fbReady && state.user && navigator.onLine) {
+    const { doc, setDoc } = state.fb.fsMod;
+    setDoc(doc(state.db, 'users', state.user.uid, 'songs', clean.id), clean)
+      .then(() => {
+        const cur = getSongById(clean.id, 'personal');
+        if (cur && cur.updatedAt === clean.updatedAt) {
+          state.dirtyIds.delete(clean.id);
+          savePendingQueues();
+        }
+      })
+      .catch(e => {
+        console.warn('Queued personal cloud save:', e);
+      });
   }
   return clean;
 }
 
 export async function persistLibraryDefaultSpeed(song, scrollSpeed) {
   if (!isAdmin() || song.source !== 'library') return false;
-  if (!state.fbReady || !state.user) {
-    throw new Error('Cloud connection required to update Library default');
+  if (!state.fbReady || !state.user || !navigator.onLine) {
+    throw new Error('Online connection required to update Library default');
   }
 
   const num = Number(scrollSpeed);
@@ -997,8 +1015,8 @@ export async function removeSong(songId, source = 'personal') {
 
   if (source === 'library') {
     if (!isAdmin()) return;
-    if (!state.fbReady || !state.user) {
-      throw new Error('Cloud connection required to delete from Library');
+    if (!state.fbReady || !state.user || !navigator.onLine) {
+      throw new Error('Online connection required to delete from Library');
     }
     const { doc, deleteDoc } = state.fb.fsMod;
     await deleteDoc(doc(state.db, 'library_songs', songId));
@@ -1020,15 +1038,18 @@ export async function removeSong(songId, source = 'personal') {
   savePendingQueues();
   hooks.updateBottomNavUI();
 
-  if (state.fbReady && state.user) {
-    try {
-      const { doc, deleteDoc } = state.fb.fsMod;
-      await deleteDoc(doc(state.db, 'users', state.user.uid, 'songs', songId));
-      state.deletedIds.delete(songId);
-      savePendingQueues();
-    } catch (e) {
-      console.warn('Queued personal cloud delete:', e);
-    }
+  if (state.fbReady && state.user && navigator.onLine) {
+    const { doc, deleteDoc } = state.fb.fsMod;
+    deleteDoc(doc(state.db, 'users', state.user.uid, 'songs', songId))
+      .then(() => {
+        if (state.deletedIds.has(songId)) {
+          state.deletedIds.delete(songId);
+          savePendingQueues();
+        }
+      })
+      .catch(e => {
+        console.warn('Queued personal cloud delete:', e);
+      });
   }
 
   if (state.songPrefs[songId]) {
@@ -1103,20 +1124,21 @@ export async function saveUserSongPrefs(songId, patch, removeKeys = []) {
   saveLocalSongPrefs();
   savePendingQueues();
 
-  if (state.fbReady && state.user) {
-    try {
-      const { doc, setDoc, deleteDoc } = state.fb.fsMod;
-      const ref = doc(state.db, 'users', state.user.uid, 'song_prefs', songId);
-      if (hasRemainingData) {
-        await setDoc(ref, next);
-      } else {
-        await deleteDoc(ref);
+  if (state.fbReady && state.user && navigator.onLine) {
+    const { doc, setDoc, deleteDoc } = state.fb.fsMod;
+    const ref = doc(state.db, 'users', state.user.uid, 'song_prefs', songId);
+    const expectedTs = hasRemainingData ? next.updatedAt : null;
+    const op = hasRemainingData ? setDoc(ref, next) : deleteDoc(ref);
+    op.then(() => {
+      const cur = state.songPrefs[songId];
+      const stillMatches = expectedTs === null ? !cur : cur?.updatedAt === expectedTs;
+      if (stillMatches) {
+        state.dirtyPrefIds.delete(songId);
+        savePendingQueues();
       }
-      state.dirtyPrefIds.delete(songId);
-      savePendingQueues();
-    } catch (e) {
+    }).catch(e => {
       console.warn('Queued prefs save:', e);
-    }
+    });
   }
   return true;
 }
@@ -1276,8 +1298,8 @@ export async function handleRestoreFile(file, targetSource = 'personal') {
     }
 
     if (targetSource === 'library') {
-      if (!state.fbReady || !state.user) {
-        showToast('Cloud connection required to restore to Library');
+      if (!state.fbReady || !state.user || !navigator.onLine) {
+        showToast('Online connection required to restore to Library');
         return;
       }
       const { doc, writeBatch } = state.fb.fsMod;
@@ -1298,18 +1320,18 @@ export async function handleRestoreFile(file, targetSource = 'personal') {
       saveLocalPersonalSongs();
       savePendingQueues();
 
-      if (state.fbReady && state.user) {
+      if (state.fbReady && state.user && navigator.onLine) {
         const { doc } = state.fb.fsMod;
         const uid = state.user.uid;
         const ops = restoredList.map(s => ({
+          queue: 'dirty',
           id: s.id,
+          expectedTs: s.updatedAt,
           type: 'set',
           ref: doc(state.db, 'users', uid, 'songs', s.id),
           data: s
         }));
-        const committed = await commitBatchOps(ops);
-        for (const op of committed) state.dirtyIds.delete(op.id);
-        savePendingQueues();
+        commitBatchOps(ops).then(clearCommittedOps).catch(() => {});
       }
     }
 

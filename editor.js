@@ -1140,7 +1140,12 @@ export function bindEditorEvents() {
   $('btnClosePasteModal').addEventListener('click', () => hooks.closeModal('modalPaste'));
   $('btnCancelPaste').addEventListener('click', () => hooks.closeModal('modalPaste'));
   $('btnApplyPaste').addEventListener('click', () => {
-    const converted = convertChordsOverLyrics($('pasteRawInput').value);
+    const raw = $('pasteRawInput').value;
+    if (!raw.trim()) {
+      showToast('Paste chords or lyrics first');
+      return;
+    }
+    const converted = convertChordsOverLyrics(raw);
     const ed = $('edContent');
     clearTapHistory();
     ed.value = ed.value.trim() ? `${ed.value.trim()}\n\n${converted}` : converted;

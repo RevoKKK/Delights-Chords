@@ -1,6 +1,6 @@
-const CACHE_NAME = 'delights-chords-v1.0.2-silver2';
+const CACHE_NAME = 'delights-chords-v1.0.2-r2';
 const STATIC_CACHE_NAME = 'delights-chords-static-v1';
-const ICON_CACHE_NAME = 'delights-chords-icons-v2';
+const ICON_CACHE_NAME = 'delights-chords-icons-v3';
 const SDK_CACHE_NAME = 'delights-chords-sdk-11.0.2';
 
 const CORE_ASSETS = [
@@ -41,13 +41,19 @@ const FIREBASE_SDK_ASSETS = [
   'https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js'
 ];
 
-function getScopeBase() {
-  return self.registration?.scope || new URL('./', self.location.href).href;
-}
+let cachedPathMaps = null;
 
-function getPathSet(assets) {
-  const base = getScopeBase();
-  return new Set(assets.map(asset => new URL(asset, base).pathname));
+function getPathMaps() {
+  if (cachedPathMaps) return cachedPathMaps;
+  const base = self.registration?.scope || new URL('./', self.location.href).href;
+  const toSet = list => new Set(list.map(asset => new URL(asset, base).pathname));
+  cachedPathMaps = {
+    swPath: new URL('./sw.js', base).pathname,
+    iconPaths: toSet(ICON_ASSETS),
+    staticPaths: toSet(STATIC_ASSETS),
+    corePaths: toSet(CORE_ASSETS)
+  };
+  return cachedPathMaps;
 }
 
 self.addEventListener('message', event => {
@@ -162,8 +168,7 @@ self.addEventListener('fetch', event => {
   // Let Firestore API, Firebase Auth, and Google Identity requests bypass the SW
   if (url.origin !== self.location.origin) return;
 
-  const base = getScopeBase();
-  const swPath = new URL('./sw.js', base).pathname;
+  const { swPath, iconPaths, staticPaths, corePaths } = getPathMaps();
 
   // Always let the service worker script bypass cache for clean auto-update checks
   if (url.pathname === swPath) return;
@@ -189,7 +194,6 @@ self.addEventListener('fetch', event => {
   const cleanUrl = `${url.origin}${url.pathname}`;
 
   // Versioned Cache-First for app icons
-  const iconPaths = getPathSet(ICON_ASSETS);
   if (iconPaths.has(url.pathname)) {
     event.respondWith((async () => {
       const iconCache = await caches.open(ICON_CACHE_NAME);
@@ -207,7 +211,6 @@ self.addEventListener('fetch', event => {
   }
 
   // Persistent Cache-First for static data assets (guitar.json)
-  const staticPaths = getPathSet(STATIC_ASSETS);
   if (staticPaths.has(url.pathname)) {
     event.respondWith((async () => {
       const staticCache = await caches.open(STATIC_CACHE_NAME);
@@ -225,7 +228,6 @@ self.addEventListener('fetch', event => {
   }
 
   // Strict versioned Cache-First for core app shell files
-  const corePaths = getPathSet(CORE_ASSETS);
   if (!corePaths.has(url.pathname)) return;
 
   event.respondWith((async () => {

@@ -160,40 +160,6 @@ function parseTwoBeatGrooveInfo(pattern) {
   };
 }
 
-function getTwoBeatStrumIconSvg(type) {
-  if (type === 'down') {
-    return '<svg class="strum-svg" viewBox="0 0 16 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="3" x2="8" y2="16"/><polyline points="4,12 8,17 12,12"/></svg>';
-  }
-  if (type === 'up') {
-    return '<svg class="strum-svg" viewBox="0 0 16 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="17" x2="8" y2="4"/><polyline points="4,8 8,3 12,8"/></svg>';
-  }
-  if (type === 'mute') {
-    return '<svg class="strum-svg" viewBox="0 0 16 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="4" y1="6" x2="12" y2="14"/><line x1="12" y1="6" x2="4" y2="14"/></svg>';
-  }
-  return '<svg class="strum-svg" viewBox="0 0 16 20" fill="currentColor"><circle cx="8" cy="10" r="1.8"/></svg>';
-}
-
-function renderTwoBeatGrooveHtml(pattern) {
-  const info = parseTwoBeatGrooveInfo(pattern);
-  const slotsHtml = info.steps.map((step, idx) => {
-    const isBeatStart = idx % 2 === 0;
-    const isAltBeat = idx >= 2;
-    const cls = [
-      'strum-slot',
-      step.type,
-      isAltBeat ? 'alt-beat' : '',
-      idx > 0 && isBeatStart ? 'beat-start' : ''
-    ].filter(Boolean).join(' ');
-    return `
-      <div class="${cls}" data-strum-idx="${idx}">
-        <span class="strum-icon" aria-hidden="true">${getTwoBeatStrumIconSvg(step.type)}</span>
-        <span class="strum-beat${isBeatStart ? ' main-beat' : ''}">${info.labels[idx]}</span>
-      </div>
-    `;
-  }).join('');
-  return `<div class="strum-timeline" style="--strum-cols:4">${slotsHtml}</div>`;
-}
-
 function getCombinedGroovePlaybackInfo(groove) {
   if (groove.grid === '2/4' || groove.beats === 2) {
     return parseTwoBeatGrooveInfo(groove.pattern);
@@ -567,7 +533,7 @@ function renderCombinedStrumSection() {
   }
   if (gridBox) {
     gridBox.innerHTML = (active.grid === '2/4' || active.beats === 2)
-      ? renderTwoBeatGrooveHtml(active.pattern)
+      ? renderStrummingHtml(active.pattern, 'auto', { timeSig: '2/4' })
       : renderStrummingHtml(active.pattern, active.grid);
     pState.lastCombinedSlotIdx = -1;
   }

@@ -30,21 +30,15 @@
 }
 
 * {
-  box-sizing: border-box;
   margin: 0;
   padding: 0;
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
-  -webkit-tap-highlight-color: transparent;
 }
 
 html, body {
-  background: var(--bg);
-  color: var(--text);
-  font-family: var(--font-sans);
   line-height: 1.5;
-  -webkit-font-smoothing: antialiased;
   min-height: 100vh;
   min-height: 100dvh;
   overscroll-behavior-y: none;
@@ -52,36 +46,6 @@ html, body {
 
 .hidden {
   display: none !important;
-}
-
-/* Keyboard Focus Accessibility (keyboard-only, never sticks on touch taps) */
-button:focus:not(:focus-visible),
-select:focus:not(:focus-visible) {
-  outline: none;
-}
-
-button:focus-visible,
-select:focus-visible,
-input[type="checkbox"]:focus-visible,
-input[type="range"]:focus-visible,
-.song-card:focus-visible,
-.chord-label:focus-visible,
-.bar-same[data-chord]:focus-visible,
-.chord-strip-card:focus-visible,
-.chord-lib-card:focus-visible,
-.chord-root-btn:focus-visible,
-.bottom-nav-item:focus-visible,
-.tuner-peg-btn:focus-visible,
-.meta-chip.clickable:focus-visible,
-.dropdown-item:focus-visible,
-.strum-slot.is-interactive:focus-visible,
-.seg-tab:focus-visible,
-.practice-seq-chip:focus-visible,
-.practice-diatonic-chip:focus-visible,
-.practice-voicing-btn:focus-visible,
-.practice-chord-svg:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
 }
 
 /* Toast */
@@ -302,12 +266,6 @@ textarea,
 .btn-primary {
   background: var(--accent);
   color: var(--accent-contrast);
-}
-
-.btn-teal {
-  background: var(--secondary-soft);
-  border-color: rgb(var(--dl-secondary-rgb) / 0.4);
-  color: var(--secondary);
 }
 
 .btn-ghost {
@@ -3843,7 +3801,7 @@ textarea,
 .notice-box {
   background: var(--accent-soft);
   border: 1px solid rgb(var(--dl-accent-rgb) / 0.35);
-  color: #fde68a;
+  color: var(--accent-hover);
   font-size: 0.82rem;
   padding: 9px 11px;
   border-radius: var(--radius-ctrl);
@@ -3925,10 +3883,6 @@ textarea,
 @media (hover: hover) and (pointer: fine) {
   .btn-primary:hover:not(:disabled) {
     background: var(--accent-hover);
-  }
-
-  .btn-teal:hover:not(:disabled) {
-    background: rgb(var(--dl-secondary-rgb) / 0.24);
   }
 
   .btn-ghost:hover:not(:disabled) {

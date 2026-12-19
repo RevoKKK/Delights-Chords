@@ -460,7 +460,7 @@ function buildHeadstockSvgHtml() {
       <!-- Acoustic 3+3 Headstock Silhouette -->
       <path d="M 50 198 L 46 184 C 42 150, 34 90, 32 32 C 32 22, 42 16, 56 16 C 72 16, 78 22, 90 22 C 102 22, 108 16, 124 16 C 138 16, 148 22, 148 32 C 146 90, 138 150, 134 184 L 130 198 Z" fill="url(#hsWoodGrad)" stroke="var(--dl-border, #282e3f)" stroke-width="2" />
       <!-- Subtle Inlay Brand Mark -->
-      <circle cx="90" cy="40" r="3.2" fill="var(--dl-accent, #f59e0b)" opacity="0.8" />
+      <circle cx="90" cy="40" r="3.2" fill="var(--dl-accent, #c28e5c)" opacity="0.8" />
       <!-- Nut -->
       <rect x="48" y="196" width="84" height="7" rx="2.5" fill="var(--dl-text, #f3f4f6)" opacity="0.9" />
       <!-- Guitar Strings -->
